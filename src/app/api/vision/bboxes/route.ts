@@ -6,6 +6,7 @@ import {
   enforceAndReserveSpend,
   extractByokFromRequest,
   getChatModel,
+  googleThinkingOptions,
   hashClientIp,
   settleSpend,
   SpendGuardError,
@@ -95,6 +96,7 @@ Pages provided: ${parsed.data.pages.map((p) => p.pageNumber).join(", ")}.`,
       schema: bboxResponseSchema,
       messages: [{ role: "user", content }],
       temperature: 0.1,
+      providerOptions: googleThinkingOptions(byok, "low"),
     });
     inputTokens = res.usage?.inputTokens ?? 0;
     outputTokens = res.usage?.outputTokens ?? 0;

@@ -96,7 +96,7 @@ export function ProcessStepperLab({ data }: { data: ProcessStepperLabData }) {
               >
                 {revealed && correct && <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />}
                 {revealed && picked && !correct && <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500" />}
-                <span>{opt}</span>
+                <MathMarkdown inline content={opt} />
               </button>
             );
           })}

@@ -6,6 +6,15 @@ import type { PayoffMatrixLabData } from "@/lib/schemas/labs";
 import { MathMarkdown } from "@/components/MathMarkdown";
 
 export function PayoffMatrixLab({ data }: { data: PayoffMatrixLabData }) {
+  const rowStrats: [string, string] = [
+    data.rowStrategies?.[0] ?? "Strategy A",
+    data.rowStrategies?.[1] ?? "Strategy B",
+  ];
+  const colStrats: [string, string] = [
+    data.colStrategies?.[0] ?? "Strategy A",
+    data.colStrategies?.[1] ?? "Strategy B",
+  ];
+
   const [param, setParam] = useState(data.slider.initial);
   const [showBestResponses, setShowBestResponses] = useState(true);
   const [pickedOption, setPickedOption] = useState<number | null>(null);
@@ -13,15 +22,13 @@ export function PayoffMatrixLab({ data }: { data: PayoffMatrixLabData }) {
   const delta = param - data.slider.initial;
 
   const matrix = useMemo(() => {
+    const cell = (r: number, c: number): [number, number] => [
+      data.basePayoffs[r]?.[c]?.[0] ?? 0,
+      data.basePayoffs[r]?.[c]?.[1] ?? 0,
+    ];
     const m: [[number, number], [number, number]][] = [
-      [
-        [data.basePayoffs[0][0][0], data.basePayoffs[0][0][1]],
-        [data.basePayoffs[0][1][0], data.basePayoffs[0][1][1]],
-      ],
-      [
-        [data.basePayoffs[1][0][0], data.basePayoffs[1][0][1]],
-        [data.basePayoffs[1][1][0], data.basePayoffs[1][1][1]],
-      ],
+      [cell(0, 0), cell(0, 1)],
+      [cell(1, 0), cell(1, 1)],
     ];
 
     if (data.slider.target === "temptation_both") {
@@ -64,7 +71,7 @@ export function PayoffMatrixLab({ data }: { data: PayoffMatrixLabData }) {
           pureNash.push({
             r,
             c,
-            label: `(${data.rowStrategies[r]}, ${data.colStrategies[c]})`,
+            label: `(${rowStrats[r]}, ${colStrats[c]})`,
           });
         }
       }
@@ -79,7 +86,7 @@ export function PayoffMatrixLab({ data }: { data: PayoffMatrixLabData }) {
       pStar !== null && qStar !== null && pStar > 0.01 && pStar < 0.99 && qStar > 0.01 && qStar < 0.99;
 
     return { rowBR, colBR, pureNash, pStar, qStar, hasInteriorMixed };
-  }, [matrix, data.rowStrategies, data.colStrategies]);
+  }, [matrix, rowStrats[0], rowStrats[1], colStrats[0], colStrats[1]]);
 
   return (
     <div className="space-y-5">
@@ -132,7 +139,7 @@ export function PayoffMatrixLab({ data }: { data: PayoffMatrixLabData }) {
                     <th className="w-28 border border-white/10 bg-white/[0.03] p-2.5 text-left text-[11px] text-neutral-400">
                       Strategy
                     </th>
-                    {data.colStrategies.map((cs, ci) => (
+                    {colStrats.map((cs, ci) => (
                       <th
                         key={ci}
                         className="border border-white/10 bg-emerald-500/8 p-2.5 text-center text-xs font-semibold text-emerald-300"
@@ -143,7 +150,7 @@ export function PayoffMatrixLab({ data }: { data: PayoffMatrixLabData }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.rowStrategies.map((rs, ri) => (
+                  {rowStrats.map((rs, ri) => (
                     <tr key={ri}>
                       <th className="border border-white/10 bg-sky-500/8 p-3 text-left text-xs font-semibold text-sky-300">
                         {rs}
@@ -237,7 +244,7 @@ export function PayoffMatrixLab({ data }: { data: PayoffMatrixLabData }) {
                 </div>
                 <div className="mt-1.5 text-xs text-neutral-200 tabular-nums">
                   {analysis.hasInteriorMixed && analysis.pStar !== null && analysis.qStar !== null
-                    ? `P(${data.rowStrategies[0]}) = ${(analysis.pStar * 100).toFixed(1)}%  |  P(${data.colStrategies[0]}) = ${(analysis.qStar * 100).toFixed(1)}%`
+                    ? `P(${rowStrats[0]}) = ${(analysis.pStar * 100).toFixed(1)}%  |  P(${colStrats[0]}) = ${(analysis.qStar * 100).toFixed(1)}%`
                     : "Dominant or corner best response eliminates interior mixing."}
                 </div>
               </div>
@@ -279,7 +286,7 @@ export function PayoffMatrixLab({ data }: { data: PayoffMatrixLabData }) {
                 {revealed && picked && !correct && (
                   <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500" />
                 )}
-                <span>{opt}</span>
+                <MathMarkdown inline content={opt} />
               </button>
             );
           })}

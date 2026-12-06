@@ -1,16 +1,29 @@
 "use client";
 
 import { useMemo } from "react";
-import { renderSafeMathMarkdown } from "@/lib/safeMarkdown";
+import { renderSafeInlineMathMarkdown, renderSafeMathMarkdown } from "@/lib/safeMarkdown";
 
 interface MathMarkdownProps {
   content: string;
   className?: string;
+  inline?: boolean;
   onCitationClick?: (chunkIndex: number) => void;
 }
 
-export function MathMarkdown({ content, className = "", onCitationClick }: MathMarkdownProps) {
-  const html = useMemo(() => renderSafeMathMarkdown(content), [content]);
+export function MathMarkdown({
+  content,
+  className = "",
+  inline = false,
+  onCitationClick,
+}: MathMarkdownProps) {
+  const html = useMemo(
+    () => (inline ? renderSafeInlineMathMarkdown(content) : renderSafeMathMarkdown(content)),
+    [content, inline],
+  );
+
+  if (inline) {
+    return <span className={className} dangerouslySetInnerHTML={{ __html: html }} />;
+  }
 
   return (
     <div

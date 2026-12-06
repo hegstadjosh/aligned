@@ -15,8 +15,9 @@ export const IP_HOURLY_TURN_LIMIT = 120;
 // Pricing in microdollars per 1M tokens (1,000,000 microdollars = $1.00)
 // Gemini 2.5 Flash: $0.15/1M input, $0.60/1M output (conservative 2x safety buffer applied on estimate)
 const MODEL_PRICING_MICRO_PER_1M: Record<string, { input: number; output: number }> = {
-  "gemini-2.5-flash": { input: 150_000, output: 600_000 },
-  "text-embedding-004": { input: 25_000, output: 0 },
+  "gemini-3.5-flash": { input: 200_000, output: 800_000 },
+  "gemini-3.5-flash-lite": { input: 150_000, output: 600_000 },
+  "gemini-embedding-001": { input: 25_000, output: 0 },
 };
 
 export type ByokProvider = "google" | "openai" | "anthropic";
@@ -87,13 +88,34 @@ export function getChatModel(byok: ByokCredentials | null): {
       return { model: openai("gpt-4.1-mini"), modelName: "byok:gpt-4.1-mini" };
     }
     const google = createGoogleGenerativeAI({ apiKey: byok.apiKey });
-    return { model: google("gemini-2.5-flash"), modelName: "byok:gemini-2.5-flash" };
+    return { model: google("gemini-3.5-flash-lite"), modelName: "byok:gemini-3.5-flash-lite" };
   }
 
   const key = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
   if (!key) throw new Error("GOOGLE_GENERATIVE_AI_API_KEY is not configured");
   const google = createGoogleGenerativeAI({ apiKey: key });
-  return { model: google("gemini-2.5-flash"), modelName: "gemini-2.5-flash" };
+  return { model: google("gemini-3.5-flash-lite"), modelName: "gemini-3.5-flash-lite" };
+}
+
+export function getFallbackChatModel(): { model: LanguageModel; modelName: string } | null {
+  const key = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+  if (!key) return null;
+  const google = createGoogleGenerativeAI({ apiKey: key });
+  return { model: google("gemini-3.5-flash"), modelName: "gemini-3.5-flash" };
+}
+
+export function googleThinkingOptions(
+  byok: ByokCredentials | null,
+  level: "low" | "minimal" = "low",
+) {
+  if (byok && byok.provider !== "google") return undefined;
+  return {
+    google: {
+      thinkingConfig: {
+        thinkingLevel: level,
+      },
+    },
+  };
 }
 
 export function getEmbeddingModel(byok: ByokCredentials | null) {
@@ -101,7 +123,7 @@ export function getEmbeddingModel(byok: ByokCredentials | null) {
     byok?.provider === "google" ? byok.apiKey : process.env.GOOGLE_GENERATIVE_AI_API_KEY;
   if (!apiKey) return null;
   const google = createGoogleGenerativeAI({ apiKey });
-  return google.textEmbeddingModel("text-embedding-004");
+  return google.textEmbeddingModel("gemini-embedding-001");
 }
 
 export interface SpendReservation {
@@ -208,7 +230,7 @@ export async function enforceAndReserveSpend(params: {
       userId: params.userId,
       ipHash: params.ipHash,
       operation: params.operation,
-      modelName: "gemini-2.5-flash",
+      modelName: "gemini-3.5-flash",
     };
   }
 
@@ -235,7 +257,7 @@ export async function enforceAndReserveSpend(params: {
     userId: params.userId,
     ipHash: params.ipHash,
     operation: params.operation,
-    modelName: "gemini-2.5-flash",
+    modelName: "gemini-3.5-flash",
   };
 }
 

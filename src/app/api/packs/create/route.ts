@@ -17,7 +17,7 @@ import {
 } from "@/server/ai/ingest";
 import { generateStudyPackFromChunks } from "@/server/ai/generator";
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 const createPackSchema = z.object({
   title: z.string().min(1).max(160),

@@ -87,6 +87,18 @@ export function hashSourceText(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
+function normalizeEmbedding768(vec: number[]): number[] | null {
+  if (vec.length === 768) return vec;
+  if (vec.length > 768) {
+    const sliced = vec.slice(0, 768);
+    let normSq = 0;
+    for (const v of sliced) normSq += v * v;
+    const norm = Math.sqrt(normSq) || 1;
+    return sliced.map((v) => v / norm);
+  }
+  return null;
+}
+
 export async function embedChunksBatch(
   chunks: ChunkRecord[],
   byok: ByokCredentials | null,
@@ -102,9 +114,12 @@ export async function embedChunksBatch(
       const res = await embedMany({
         model,
         values: slice.map((c) => `${c.heading}\n${c.content}`.slice(0, 6000)),
+        providerOptions: {
+          google: { outputDimensionality: 768 },
+        },
       });
       for (const vec of res.embeddings) {
-        embeddings.push(vec.length === 768 ? vec : null);
+        embeddings.push(normalizeEmbedding768(vec));
       }
     } catch {
       for (let j = 0; j < slice.length; j++) embeddings.push(null);
@@ -154,8 +169,14 @@ export async function hybridSearchChunks(params: {
   const embModel = getEmbeddingModel(params.byok ?? null);
   if (embModel) {
     try {
-      const { embedding } = await embed({ model: embModel, value: queryText.slice(0, 2000) });
-      if (embedding.length === 768) queryVector = embedding;
+      const { embedding } = await embed({
+        model: embModel,
+        value: queryText.slice(0, 2000),
+        providerOptions: {
+          google: { outputDimensionality: 768 },
+        },
+      });
+      queryVector = normalizeEmbedding768(embedding);
     } catch {
       queryVector = null;
     }

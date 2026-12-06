@@ -6,9 +6,15 @@ import type { FunctionExplorerLabData } from "@/lib/schemas/labs";
 import { MathMarkdown } from "@/components/MathMarkdown";
 
 export function FunctionExplorerLab({ data }: { data: FunctionExplorerLabData }) {
-  const [a, setA] = useState(data.initialA);
-  const [b, setB] = useState(data.initialB);
-  const [probeX, setProbeX] = useState(data.initialProbeX);
+  const xMin = Number.isFinite(data.xMin) ? data.xMin : -4;
+  const xMax = Number.isFinite(data.xMax) && data.xMax > xMin + 0.5 ? data.xMax : xMin + 8;
+  const [a, setA] = useState(Number.isFinite(data.initialA) ? data.initialA : 1);
+  const [b, setB] = useState(Number.isFinite(data.initialB) ? data.initialB : 1);
+  const [probeX, setProbeX] = useState(
+    Number.isFinite(data.initialProbeX)
+      ? Math.max(xMin + 0.2, Math.min(xMax - 0.2, data.initialProbeX))
+      : (xMin + xMax) / 2,
+  );
   const [pickedOption, setPickedOption] = useState<number | null>(null);
 
   const evalFn = (x: number): number => {
@@ -35,7 +41,7 @@ export function FunctionExplorerLab({ data }: { data: FunctionExplorerLabData })
     let yMin = Infinity;
     let yMax = -Infinity;
     for (let i = 0; i <= steps; i++) {
-      const x = data.xMin + ((data.xMax - data.xMin) * i) / steps;
+      const x = xMin + ((xMax - xMin) * i) / steps;
       const y = evalFn(x);
       if (Number.isFinite(y)) {
         const clampedY = Math.min(25, Math.max(-5, y));
@@ -51,7 +57,7 @@ export function FunctionExplorerLab({ data }: { data: FunctionExplorerLabData })
     const slope = evalDeriv(probeX);
     return { pts, minY, maxY, probeY, slope };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [a, b, probeX, data.xMin, data.xMax, data.preset]);
+  }, [a, b, probeX, xMin, xMax, data.preset]);
 
   const W = 560;
   const H = 340;
@@ -62,14 +68,14 @@ export function FunctionExplorerLab({ data }: { data: FunctionExplorerLabData })
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
-  const sx = (x: number) => padL + ((x - data.xMin) / (data.xMax - data.xMin)) * plotW;
-  const sy = (y: number) => padT + plotH - ((y - plot.minY) / (plot.maxY - plot.minY)) * plotH;
+  const sx = (x: number) => padL + ((x - xMin) / (xMax - xMin)) * plotW;
+  const sy = (y: number) => padT + plotH - ((y - plot.minY) / Math.max(0.01, plot.maxY - plot.minY)) * plotH;
 
   const pathD = plot.pts
     .map((p, i) => `${i === 0 ? "M" : "L"} ${sx(p.x).toFixed(1)} ${sy(p.y).toFixed(1)}`)
     .join(" ");
 
-  const tangentSpan = (data.xMax - data.xMin) * 0.22;
+  const tangentSpan = (xMax - xMin) * 0.22;
   const tx1 = probeX - tangentSpan;
   const tx2 = probeX + tangentSpan;
   const ty1 = plot.probeY + plot.slope * (tx1 - probeX);
@@ -77,7 +83,7 @@ export function FunctionExplorerLab({ data }: { data: FunctionExplorerLabData })
 
   const takeGradientStep = () => {
     const lr = 0.22;
-    const nextX = Math.max(data.xMin + 0.1, Math.min(data.xMax - 0.1, probeX - lr * plot.slope));
+    const nextX = Math.max(xMin + 0.1, Math.min(xMax - 0.1, probeX - lr * plot.slope));
     setProbeX(Number(nextX.toFixed(2)));
   };
 
@@ -190,8 +196,8 @@ export function FunctionExplorerLab({ data }: { data: FunctionExplorerLabData })
                 </div>
                 <input
                   type="range"
-                  min={data.xMin + 0.2}
-                  max={data.xMax - 0.2}
+                  min={xMin + 0.2}
+                  max={xMax - 0.2}
                   step={0.1}
                   value={probeX}
                   onChange={(e) => setProbeX(Number(e.target.value))}
@@ -283,7 +289,7 @@ export function FunctionExplorerLab({ data }: { data: FunctionExplorerLabData })
                 {revealed && picked && !correct && (
                   <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500" />
                 )}
-                <span>{opt}</span>
+                <MathMarkdown inline content={opt} />
               </button>
             );
           })}

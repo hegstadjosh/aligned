@@ -858,13 +858,16 @@ async function seed() {
   try {
     for (const def of FLAGSHIP_PACKS) {
       const [existing] = await db
-        .select({ id: schema.packs.id })
+        .select({ id: schema.packs.id, sourceId: schema.packs.sourceId })
         .from(schema.packs)
         .where(eq(schema.packs.slug, def.slug))
         .limit(1);
 
       if (existing) {
         await db.delete(schema.packs).where(eq(schema.packs.id, existing.id));
+        if (existing.sourceId) {
+          await db.delete(schema.sources).where(eq(schema.sources.id, existing.sourceId));
+        }
       }
 
       const rawText = def.chunks.map((c) => `${c.heading}\n${c.content}`).join("\n\n");

@@ -24,7 +24,11 @@ export function LandingInteractiveHero({ packs }: { packs: HydratedPack[] }) {
     <div className="space-y-4">
       {/* Course Pack Selector Row (Flat hairline segmented tabs, zero pill clutter) */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/10 pb-3">
-        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Flagship courses">
+        <div
+          className="flex max-w-full items-center gap-1.5 overflow-x-auto whitespace-nowrap"
+          role="tablist"
+          aria-label="Flagship courses"
+        >
           {packs.map((pack) => {
             const active = pack.slug === activePack.slug;
             return (
@@ -37,7 +41,7 @@ export function LandingInteractiveHero({ packs }: { packs: HydratedPack[] }) {
                   setSelectedSlug(pack.slug);
                   setActiveTab("lab");
                 }}
-                className={`h-9 rounded-lg px-3.5 text-xs font-medium transition ${
+                className={`h-9 shrink-0 rounded-lg px-3.5 text-xs font-medium transition ${
                   active
                     ? "bg-[#111318] text-white shadow-xs"
                     : "border border-black/10 bg-white/70 text-[#57534e] hover:border-black/25 hover:text-[#111318]"
@@ -51,7 +55,7 @@ export function LandingInteractiveHero({ packs }: { packs: HydratedPack[] }) {
 
         <Link
           href={`/pack/${activePack.slug}`}
-          className="inline-flex h-9 items-center gap-1.5 font-mono text-xs font-medium text-[#1e40af] hover:underline"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 font-mono text-xs font-medium text-[#1e40af] hover:underline"
         >
           Open full studio
           <ArrowRight className="h-3.5 w-3.5" />
@@ -60,7 +64,7 @@ export function LandingInteractiveHero({ packs }: { packs: HydratedPack[] }) {
 
       {/* Mode Switcher Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex flex-wrap gap-1 rounded-lg border border-black/10 bg-[#f2efe9] p-1">
+        <div className="inline-flex max-w-full items-center gap-1 overflow-x-auto whitespace-nowrap rounded-lg border border-black/10 bg-[#f2efe9] p-1">
           {(
             [
               { id: "lab" as PreviewTab, label: "Interactive Lab", icon: FlaskConical },
@@ -76,7 +80,7 @@ export function LandingInteractiveHero({ packs }: { packs: HydratedPack[] }) {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition ${
+                className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition ${
                   isActive
                     ? "bg-white text-[#111318] shadow-xs"
                     : "text-[#57534e] hover:text-[#111318]"
@@ -105,16 +109,17 @@ export function LandingInteractiveHero({ packs }: { packs: HydratedPack[] }) {
             <h3 className="mt-1 text-xl font-semibold tracking-tight text-[#111318]">
               {activePack.title}
             </h3>
-            <p className="mt-2 text-sm leading-relaxed text-[#57534e]">
-              {activePack.studyGuide.overview}
-            </p>
+            <MathMarkdown
+              content={activePack.studyGuide.overview}
+              className="mt-2 text-sm leading-relaxed text-[#57534e]"
+            />
             <div className="mt-5 space-y-5 border-t border-black/10 pt-5">
               {activePack.studyGuide.sections.slice(0, 2).map((sec) => (
                 <div key={sec.id}>
                   <h4 className="text-base font-semibold text-[#111318]">{sec.heading}</h4>
                   <MathMarkdown content={sec.bodyMarkdown} className="mt-1.5 text-sm text-[#111318]/90" />
                   <p className="mt-2 border-l-2 border-[#1e40af] pl-3 text-xs font-medium text-[#1e40af]">
-                    Key takeaway: {sec.takeaway}
+                    Key takeaway: <MathMarkdown inline content={sec.takeaway} />
                   </p>
                 </div>
               ))}

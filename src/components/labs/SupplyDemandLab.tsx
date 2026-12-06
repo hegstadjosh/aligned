@@ -13,10 +13,10 @@ export function SupplyDemandLab({ data }: { data: SupplyDemandLabData }) {
   const [priceCap, setPriceCap] = useState(data.initialPriceCap ?? 45);
   const [pickedOption, setPickedOption] = useState<number | null>(null);
 
-  const a = data.demandIntercept + dShift;
-  const b = data.demandSlope;
+  const a = Math.max(10, data.demandIntercept + dShift);
+  const b = Math.max(0.05, Math.abs(data.demandSlope || 1));
   const c = Math.max(0, data.supplyIntercept + sShift);
-  const d = data.supplySlope;
+  const d = Math.max(0.05, Math.abs(data.supplySlope || 0.5));
 
   const metrics = useMemo(() => {
     const qFree = Math.max(0, (a - c) / (b + d));
@@ -475,7 +475,7 @@ export function SupplyDemandLab({ data }: { data: SupplyDemandLabData }) {
                 {revealed && picked && !correct && (
                   <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500" />
                 )}
-                <span>{opt}</span>
+                <MathMarkdown inline content={opt} />
               </button>
             );
           })}

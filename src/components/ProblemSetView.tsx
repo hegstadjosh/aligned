@@ -121,7 +121,9 @@ function WorkedProblemCard({
 
               {isUnlocked && (
                 <div className="mt-3">
-                  <p className="text-xs font-medium opacity-85">{step.leadPrompt}</p>
+                  <p className="text-xs font-medium opacity-85">
+                    <MathMarkdown inline content={step.leadPrompt} />
+                  </p>
                   <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
                     {step.leadOptions.map((opt, idx) => {
                       const isCorrect = idx === step.correctOptionIndex;
@@ -150,7 +152,7 @@ function WorkedProblemCard({
                           {isRevealed && isPicked && !isCorrect && (
                             <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500" />
                           )}
-                          <span>{opt}</span>
+                          <MathMarkdown inline content={opt} />
                         </button>
                       );
                     })}
@@ -159,7 +161,7 @@ function WorkedProblemCard({
                   {isRevealed && (
                     <div className="mt-3.5 space-y-2 border-t border-current/10 pt-3">
                       <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                        {step.leadFeedback}
+                        <MathMarkdown inline content={step.leadFeedback} />
                       </p>
                       <div className="rounded-lg border border-current/10 bg-white/70 px-3.5 py-2.5 text-sm dark:bg-black/30">
                         <MathMarkdown
@@ -259,7 +261,7 @@ function WorkedProblemCard({
             <ul className="mt-3 space-y-1 border-t border-current/10 pt-2.5 text-xs opacity-80">
               {problem.rubricCriteria.map((rc, i) => (
                 <li key={i} className="flex justify-between gap-3">
-                  <span>{rc.criterion}</span>
+                  <MathMarkdown inline content={rc.criterion} />
                   <span className="font-mono tabular-nums font-semibold">{rc.points} pts</span>
                 </li>
               ))}

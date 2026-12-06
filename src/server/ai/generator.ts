@@ -7,6 +7,8 @@ import {
   type ByokCredentials,
   enforceAndReserveSpend,
   getChatModel,
+  getFallbackChatModel,
+  googleThinkingOptions,
   settleSpend,
 } from "@/server/ai/gateway";
 import { generatedPackBundleSchema, type GeneratedPackBundle } from "@/lib/schemas/pack";
@@ -54,7 +56,7 @@ export async function generateStudyPackFromChunks(params: {
     bucket: params.bucket ?? "public",
   });
 
-  const { model, modelName } = getChatModel(params.byok);
+  let { model, modelName } = getChatModel(params.byok);
   const excerptText = params.chunks
     .slice(0, 14)
     .map(
@@ -97,12 +99,28 @@ ${excerptText}`;
       60,
     );
 
-    const result = await generateObject({
-      model,
-      schema: generatedPackBundleSchema,
-      prompt,
-      temperature: 0.35,
-    });
+    let result;
+    try {
+      result = await generateObject({
+        model,
+        schema: generatedPackBundleSchema,
+        prompt,
+        temperature: 0.35,
+        providerOptions: googleThinkingOptions(params.byok, "low"),
+      });
+    } catch (primaryErr) {
+      const fallback = !params.byok ? getFallbackChatModel() : null;
+      if (!fallback) throw primaryErr;
+      model = fallback.model;
+      modelName = fallback.modelName;
+      result = await generateObject({
+        model,
+        schema: generatedPackBundleSchema,
+        prompt,
+        temperature: 0.3,
+        providerOptions: googleThinkingOptions(null, "minimal"),
+      });
+    }
 
     inputTokens = result.usage?.inputTokens ?? 0;
     outputTokens = result.usage?.outputTokens ?? 0;
@@ -239,7 +257,7 @@ export async function gradeProblemResponse(params: {
     byok: params.byok,
   });
 
-  const { model, modelName } = getChatModel(params.byok);
+  let { model, modelName } = getChatModel(params.byok);
   let inputTokens = 0;
   let outputTokens = 0;
   let succeeded = false;
@@ -249,6 +267,7 @@ export async function gradeProblemResponse(params: {
       model,
       schema: rubricGradeSchema,
       temperature: 0.2,
+      providerOptions: googleThinkingOptions(params.byok, "low"),
       prompt: `Grade the student's synthesis response strictly against the rubric. Never use em-dashes or en-dashes.
 
 PROBLEM: ${params.problemTitle}

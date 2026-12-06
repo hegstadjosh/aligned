@@ -7,6 +7,7 @@ import {
   enforceAndReserveSpend,
   extractByokFromRequest,
   getChatModel,
+  googleThinkingOptions,
   hashClientIp,
   settleSpend,
   SpendGuardError,
@@ -14,7 +15,7 @@ import {
 import { hybridSearchChunks, resolveFolderContextChain } from "@/server/ai/ingest";
 import { getHydratedPackBySlug } from "@/server/packs";
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 const chatRequestSchema = z.object({
   packSlug: z.string().min(1),
@@ -109,6 +110,12 @@ RETRIEVED SOURCE PASSAGES:
 ${contextBlock || "No source passages attached; use the pack title and standard disciplinary rigor."}`;
 
   const { model, modelName } = getChatModel(byok);
+  let settled = false;
+  const settleOnce = async (usage: { inputTokens: number; outputTokens: number; succeeded: boolean }) => {
+    if (settled) return;
+    settled = true;
+    await settleSpend(reservation, { ...usage, modelName });
+  };
 
   try {
     const result = streamText({
@@ -116,11 +123,14 @@ ${contextBlock || "No source passages attached; use the pack title and standard 
       system: systemPrompt,
       messages: parsed.data.messages,
       temperature: 0.35,
+      providerOptions: googleThinkingOptions(byok, "low"),
+      onError: async () => {
+        await settleOnce({ inputTokens: 0, outputTokens: 0, succeeded: false });
+      },
       onFinish: async ({ usage }) => {
-        await settleSpend(reservation, {
+        await settleOnce({
           inputTokens: usage?.inputTokens ?? 0,
           outputTokens: usage?.outputTokens ?? 0,
-          modelName,
           succeeded: true,
         });
         if (user && reservation.bucket === "public") {
@@ -141,7 +151,7 @@ ${contextBlock || "No source passages attached; use the pack title and standard 
       },
     });
   } catch (err) {
-    await settleSpend(reservation, { inputTokens: 0, outputTokens: 0, modelName, succeeded: false });
+    await settleOnce({ inputTokens: 0, outputTokens: 0, succeeded: false });
     return Response.json(
       { error: err instanceof Error ? err.message : "Tutor stream failed." },
       { status: 500 },

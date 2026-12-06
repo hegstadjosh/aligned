@@ -16,7 +16,7 @@ export const studyGuideSchema = z.object({
       heading: z.string(),
       bodyMarkdown: z.string(),
       takeaway: z.string(),
-      citationIndices: z.array(z.number().int().min(0)).default([]),
+      citationIndices: z.array(z.number().int().min(0)),
       figureLabel: z.string().optional(),
     }),
   ),
@@ -26,7 +26,7 @@ export const leadAndRevealStepSchema = z.object({
   stepNumber: z.number().int().min(1),
   title: z.string(),
   leadPrompt: z.string(),
-  leadOptions: z.array(z.string()).min(2).max(4),
+  leadOptions: z.array(z.string()).min(2),
   correctOptionIndex: z.number().int().min(0),
   leadFeedback: z.string(),
   revealedDerivation: z.string(),
@@ -38,7 +38,7 @@ export const workedProblemSchema = z.object({
   conceptKey: z.string(),
   difficulty: z.enum(["Core", "Applied", "Stretch"]),
   scenarioMarkdown: z.string(),
-  steps: z.array(leadAndRevealStepSchema).min(2).max(4),
+  steps: z.array(leadAndRevealStepSchema).min(1),
   synthesisPrompt: z.string(),
   modelAnswer: z.string(),
   rubricCriteria: z.array(
@@ -51,7 +51,7 @@ export const workedProblemSchema = z.object({
 
 export const problemSetSchema = z.object({
   instructions: z.string(),
-  problems: z.array(workedProblemSchema).min(1).max(5),
+  problems: z.array(workedProblemSchema).min(1),
 });
 
 export const reviewItemPromptSchema = z.discriminatedUnion("kind", [
@@ -65,7 +65,7 @@ export const reviewItemPromptSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("mcq"),
     question: z.string(),
-    options: z.array(z.string()).min(2).max(4),
+    options: z.array(z.string()).min(2),
     correctIndex: z.number().int().min(0),
     explanation: z.string(),
     citationPage: z.number().int().optional(),
@@ -74,7 +74,7 @@ export const reviewItemPromptSchema = z.discriminatedUnion("kind", [
     kind: z.literal("cloze"),
     promptWithBlank: z.string(),
     answer: z.string(),
-    acceptableAliases: z.array(z.string()).default([]),
+    acceptableAliases: z.array(z.string()),
     explanation: z.string(),
     citationPage: z.number().int().optional(),
   }),
@@ -103,8 +103,7 @@ export const generatedPackBundleSchema = z.object({
         prompt: reviewItemPromptSchema,
       }),
     )
-    .min(6)
-    .max(16),
+    .min(1),
 });
 
 export type StudyGuideData = z.infer<typeof studyGuideSchema>;

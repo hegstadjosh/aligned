@@ -778,7 +778,11 @@ export function StudioShell({
           )}
 
           {/* Top Action Bar */}
-          <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-current/10 bg-inherit/90 px-4 backdrop-blur-md sm:px-6">
+          <header
+            className={`sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-current/10 px-4 backdrop-blur-md sm:px-6 ${
+              dark ? "bg-[#0b0e14]/92" : "bg-[#faf9f6]/92"
+            }`}
+          >
             <div className="flex min-w-0 items-center gap-2.5">
               <button
                 type="button"
@@ -852,7 +856,7 @@ export function StudioShell({
             {initialPack ? (
               <div className="space-y-6">
                 {/* Segmented Modality Bar */}
-                <div className="flex flex-wrap items-center gap-1 border-b border-current/10 pb-3">
+                <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-current/10 pb-2.5">
                   {(
                     [
                       { id: "lab" as StudioTab, label: "Interactive Lab", icon: FlaskConical, show: initialPack.interactiveLabs.length > 0 },
@@ -871,7 +875,7 @@ export function StudioShell({
                           key={tab.id}
                           type="button"
                           onClick={() => setActiveTab(tab.id)}
-                          className={`inline-flex h-10 items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium transition ${
+                          className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium transition ${
                             active
                               ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-950"
                               : "opacity-75 hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/5"
@@ -896,9 +900,10 @@ export function StudioShell({
                 {activeTab === "guide" && initialPack.studyGuide && (
                   <div className="space-y-6">
                     <div className="border-b border-current/10 pb-5">
-                      <p className="text-sm leading-relaxed opacity-85">
-                        {initialPack.studyGuide.overview}
-                      </p>
+                      <MathMarkdown
+                        content={initialPack.studyGuide.overview}
+                        className="text-sm leading-relaxed opacity-85"
+                      />
                       <div className="mt-4 grid gap-2 sm:grid-cols-2">
                         {initialPack.studyGuide.keyConcepts.map((kc) => (
                           <button
@@ -913,7 +918,9 @@ export function StudioShell({
                             <div className="font-mono text-[11px] font-semibold text-blue-700 dark:text-sky-400">
                               {kc.label}
                             </div>
-                            <p className="mt-1 text-xs opacity-80">{kc.oneLine}</p>
+                            <p className="mt-1 text-xs opacity-80">
+                              <MathMarkdown inline content={kc.oneLine} />
+                            </p>
                           </button>
                         ))}
                       </div>
@@ -952,7 +959,7 @@ export function StudioShell({
                             className="text-sm leading-relaxed opacity-90"
                           />
                           <p className="border-l-2 border-blue-700 pl-3 text-xs font-medium text-blue-700 dark:border-sky-400 dark:text-sky-300">
-                            Takeaway: {sec.takeaway}
+                            Takeaway: <MathMarkdown inline content={sec.takeaway} />
                           </p>
                         </section>
                       ))}
@@ -1024,7 +1031,18 @@ export function StudioShell({
 
         {/* Right Slide-Over Drawer (Socratic Tutor | Connect AI | Account & BYOK) */}
         {drawer && (
-          <aside className="fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col border-l border-current/12 bg-inherit shadow-2xl">
+          <>
+            <button
+              type="button"
+              aria-label="Close drawer backdrop"
+              onClick={() => setDrawer(null)}
+              className="fixed inset-0 z-30 bg-black/35 backdrop-blur-[1px]"
+            />
+            <aside
+              className={`fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col border-l border-current/12 shadow-2xl ${
+                dark ? "bg-[#0b0e14] text-[#f5f5f4]" : "bg-[#faf9f6] text-[#111318]"
+              }`}
+            >
             <div className="flex h-14 items-center justify-between border-b border-current/10 px-4">
               <span className="font-mono text-xs font-semibold uppercase tracking-[0.12em]">
                 {drawer === "tutor"
@@ -1405,7 +1423,7 @@ export function StudioShell({
                     onChange={(e) => setByokProvider(e.target.value as ByokProvider)}
                     className="h-10 w-full rounded-lg border border-current/15 bg-transparent px-3 text-xs outline-none"
                   >
-                    <option value="google">Google Gemini (gemini-2.5-flash)</option>
+                    <option value="google">Google Gemini (gemini-3.5-flash-lite)</option>
                     <option value="openai">OpenAI (gpt-4.1-mini)</option>
                     <option value="anthropic">Anthropic (claude-sonnet-4-5)</option>
                   </select>
@@ -1447,6 +1465,7 @@ export function StudioShell({
               </div>
             )}
           </aside>
+          </>
         )}
       </div>
 
@@ -1501,7 +1520,7 @@ export function StudioShell({
                 })}
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className={folders.length > 0 ? "grid gap-3 sm:grid-cols-2" : "block"}>
                 <div>
                   <label className="mb-1 block font-mono text-[11px] uppercase opacity-65">Title</label>
                   <input
@@ -1603,22 +1622,31 @@ export function StudioShell({
                 </p>
               )}
 
-              <div className="flex items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setComposeOpen(false)}
-                  className="h-10 rounded-lg border border-current/15 px-4 text-xs font-medium"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={generating}
-                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-blue-700 px-5 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-60"
-                >
-                  {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                  {generating ? "Generating Pack..." : "Build Study Pack"}
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                {!user && !byokActive ? (
+                  <p className="font-mono text-[11px] opacity-65">
+                    Free account includes 3 custom packs (sign in on submit or use BYOK).
+                  </p>
+                ) : (
+                  <span />
+                )}
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setComposeOpen(false)}
+                    className="h-10 rounded-lg border border-current/15 px-4 text-xs font-medium"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={generating}
+                    className="inline-flex h-10 items-center gap-2 rounded-lg bg-blue-700 px-5 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-60"
+                  >
+                    {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                    {generating ? "Generating Pack..." : "Build Study Pack"}
+                  </button>
+                </div>
               </div>
             </form>
           </div>

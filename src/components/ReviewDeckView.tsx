@@ -198,7 +198,9 @@ export function ReviewDeckView({
           <div className="space-y-4">
             <MathMarkdown content={current.prompt.front} className="text-base font-medium leading-relaxed" />
             {current.prompt.hint && !revealed && (
-              <p className="text-xs opacity-65">Hint: {current.prompt.hint}</p>
+              <p className="text-xs opacity-65">
+                Hint: <MathMarkdown inline content={current.prompt.hint} />
+              </p>
             )}
             {revealed && (
               <div className="border-t border-current/12 pt-4">
@@ -235,7 +237,7 @@ export function ReviewDeckView({
                             : "border-current/10 opacity-55"
                     }`}
                   >
-                    {opt}
+                    <MathMarkdown inline content={opt} />
                   </button>
                 );
               })}
@@ -278,8 +280,10 @@ export function ReviewDeckView({
             {revealed && (
               <div className="space-y-1.5 border-t border-current/12 pt-3 text-sm">
                 <div className="flex items-center gap-1.5 font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                  <CheckCircle2 className="h-4 w-4" />
-                  Target answer: {current.prompt.answer}
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span>
+                    Target answer: <MathMarkdown inline content={current.prompt.answer} />
+                  </span>
                 </div>
                 <MathMarkdown content={current.prompt.explanation} className="text-sm opacity-85" />
               </div>
@@ -293,8 +297,10 @@ export function ReviewDeckView({
             {revealed && (
               <div className="space-y-2 border-t border-current/12 pt-4">
                 <div className="flex items-center gap-1.5 font-mono text-xs font-semibold text-blue-700 dark:text-sky-400">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Key result: {current.prompt.keyResult}
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    Key result: <MathMarkdown inline content={current.prompt.keyResult} />
+                  </span>
                 </div>
                 <MathMarkdown content={current.prompt.solutionSteps} className="text-sm leading-relaxed" />
               </div>

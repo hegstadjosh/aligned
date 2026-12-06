@@ -225,7 +225,7 @@ export default async function HomePage() {
                   </div>
                   <div className="space-y-1.5 border-l-2 border-white/15 pl-3.5 text-neutral-300">
                     <div>
-                      <span className="text-amber-300">tool</span> get_struggling_concepts()
+                      <span className="text-amber-300">tool</span>{" "}get_struggling_concepts()
                     </div>
                     <div className="text-neutral-400">
                       {"->"} 1. Quadratic Deadweight Loss (38% mastery, 2 due)
@@ -234,7 +234,7 @@ export default async function HomePage() {
                       {"->"} 2. Mixed-Strategy Indifference (44% mastery, 2 due)
                     </div>
                     <div className="pt-1">
-                      <span className="text-amber-300">tool</span> create_pack_from_text(folder=&quot;Econ
+                      <span className="text-amber-300">tool</span>{" "}create_pack_from_text(folder=&quot;Econ
                       Foundations&quot;)
                     </div>
                     <div className="text-emerald-300">
@@ -242,7 +242,7 @@ export default async function HomePage() {
                       Lead-and-Reveal problems, 10 FSRS-5 items)
                     </div>
                     <div>
-                      <span className="text-amber-300">tool</span> create_share_link(permission=&quot;fork&quot;)
+                      <span className="text-amber-300">tool</span>{" "}create_share_link(permission=&quot;fork&quot;)
                     </div>
                     <div className="text-sky-300">https://www.alnd.ai/s/k8m2x9p4q1</div>
                   </div>

@@ -7,7 +7,7 @@ import {
   scheduleFsrs,
   type FsrsState,
 } from "@/lib/fsrs";
-import { renderSafeMathMarkdown } from "@/lib/safeMarkdown";
+import { renderSafeInlineMathMarkdown, renderSafeMathMarkdown } from "@/lib/safeMarkdown";
 import { interactiveLabSchema } from "@/lib/schemas/labs";
 import { runWithMcpAuth } from "@/app/api/mcp/[transport]/route";
 import type { SessionUser } from "@/server/auth";
@@ -80,6 +80,37 @@ describe("Safe KaTeX and Markdown renderer (XSS hardening)", () => {
     expect(html).toContain('data-cite-index="0"');
     expect(html).toContain("[§1]");
   });
+
+  it("handles escaped currency inside math, multi-currency prose, and cloze blanks cleanly", () => {
+    // 1. Escaped currency inside inline math: $t = \$10$ to $t = \$20$
+    const taxMath = renderSafeMathMarkdown("Double tax from $t = \\$10$ to $t = \\$20$ now.");
+    expect(taxMath).toContain("katex");
+    expect(taxMath).toContain(" to ");
+    expect(taxMath).not.toContain("\\10");
+
+    // 2. Two currency amounts on the same line: $8M (say to $6M
+    const currencyLine = renderSafeMathMarkdown("Falls below $8M (say to $6M, due to loyalty).");
+    expect(currencyLine).not.toContain("katex");
+    expect(currencyLine).toContain("$8M (say to $6M, due to loyalty)");
+
+    // 3. Repeated $15 currency values alongside math in inline mode
+    const optionHtml = renderSafeInlineMathMarkdown(
+      "Set $P_D(Q) = P_S(Q) + 15$ so buyer price sits $15 above seller net ($15 total)",
+    );
+    expect(optionHtml).toContain("katex");
+    expect(optionHtml).toContain("$15 above seller net ($15 total)");
+    expect(optionHtml).not.toContain("<p");
+
+    // 4. Escaped currency outside math: \$15 -> $15
+    const escapedCurrency = renderSafeMathMarkdown("Enacts a \\$15 per-ride tax.");
+    expect(escapedCurrency).toContain("$15 per-ride tax.");
+    expect(escapedCurrency).not.toContain("\\$15");
+
+    // 5. Cloze blank placeholder renders styled blank span
+    const clozeHtml = renderSafeMathMarkdown("DWL scales by {{blank}} when tax triples.");
+    expect(clozeHtml).not.toContain("{{blank}}");
+    expect(clozeHtml).toContain("______");
+  });
 });
 
 describe("Interactive quantitative lab schema validation", () => {
@@ -88,6 +119,8 @@ describe("Interactive quantitative lab schema validation", () => {
       type: "supply_demand_equilibrium",
       title: "Excise Tax & Deadweight Loss",
       subtitle: "Explore tax incidence across elasticities",
+      xLabel: "Quantity (Q)",
+      yLabel: "Price ($)",
       demandIntercept: 100,
       demandSlope: 1.5,
       supplyIntercept: 10,

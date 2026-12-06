@@ -23,13 +23,10 @@ function renderLatex(expr: string, displayMode: boolean): string {
   }
 }
 
-/**
- * Safely converts Markdown + KaTeX math ($...$ and $$...$$) + citation chips ([cite:N])
- * into sanitized HTML without ever allowing raw HTML injection.
- */
-export function renderSafeMathMarkdown(source: string): string {
-  if (!source) return "";
-
+function processInlineTokens(
+  source: string,
+  options: { allowDisplayMath: boolean; interactiveCitations: boolean },
+): { work: string; tokens: string[] } {
   const tokens: string[] = [];
   const stash = (html: string) => {
     const idx = tokens.length;
@@ -37,41 +34,97 @@ export function renderSafeMathMarkdown(source: string): string {
     return `@@TOKEN_${idx}@@`;
   };
 
+  let work = source;
+
   // 1. Stash display math $$...$$
-  let work = source.replace(/\$\$([\s\S]+?)\$\$/g, (_m, expr: string) =>
-    stash(`<div class="my-3 overflow-x-auto py-1">${renderLatex(expr, true)}</div>`),
-  );
+  if (options.allowDisplayMath) {
+    work = work.replace(/\$\$([\s\S]+?)\$\$/g, (_m, expr: string) =>
+      stash(`<div class="my-3 overflow-x-auto py-1">${renderLatex(expr, true)}</div>`),
+    );
+  } else {
+    work = work.replace(/\$\$([\s\S]+?)\$\$/g, (_m, expr: string) =>
+      stash(renderLatex(expr, false)),
+    );
+  }
 
-  // 2. Stash inline math $...$
-  work = work.replace(/(^|[^\\$])\$([^\n$]+?)\$/g, (_m, pre: string, expr: string) => {
-    // Avoid matching currency like "$5 and $10" when expr starts with digit + space
-    if (/^\d[\d,.]*\s/.test(expr)) return `${pre}$${expr}$`;
-    return `${pre}${stash(renderLatex(expr, false))}`;
-  });
-
-  // 3. Stash inline code `...`
+  // 2. Stash inline code `...` BEFORE inline math so $ inside code spans is never parsed as math
   work = work.replace(/`([^`\n]+)`/g, (_m, code: string) =>
     stash(
       `<code class="rounded bg-black/6 px-1.5 py-0.5 font-mono text-[0.86em] dark:bg-white/10">${escapeHtml(code)}</code>`,
     ),
   );
 
-  // 4. Escape ALL remaining raw HTML so zero user/LLM HTML can execute
+  // 3. Stash inline math $...$ with Pandoc delimiter rules + escaped \$ support
+  work = work.replace(
+    /(^|[^\\$])\$(?!\s)((?:[^$\n\\]|\\.)+?)\$(?!\d)/g,
+    (full, pre: string, expr: string) => {
+      // Closing $ cannot be preceded by whitespace (blocks "$8M (say to $6M" and "$15 ... $15")
+      if (/\s$/.test(expr)) return full;
+      // Reject prose currency fragments like "$15 per ride" if somehow matched
+      if (/^\d[\d,.]*[kKmMbB]?\s/.test(expr)) return full;
+      return `${pre}${stash(renderLatex(expr, false))}`;
+    },
+  );
+
+  // 4. Unescape literal \$ outside math to plain $
+  work = work.replace(/\\\$/g, "$");
+
+  // 5. Escape ALL remaining raw HTML so zero user/LLM HTML can execute
   work = escapeHtml(work);
 
-  // 5. Citations [cite:0] -> clickable chip button
+  // 6. Cloze blank indicator {{blank}} -> styled inline blank pill
+  work = work.replace(/\{\{blank\}\}/g, () =>
+    stash(
+      `<span class="inline-block rounded border-b-2 border-blue-600 bg-blue-600/10 px-3 py-0.5 font-mono text-xs text-blue-700 dark:border-sky-400 dark:text-sky-300">______</span>`,
+    ),
+  );
+
+  // 7. Citations [cite:0] -> clickable chip button (block) or span badge (inline inside buttons)
   work = work.replace(/\[cite:(\d+)\]/g, (_m, n: string) => {
     const num = Number(n);
+    if (options.interactiveCitations) {
+      return stash(
+        `<button type="button" data-cite-index="${num}" class="aligned-cite-chip inline-flex items-center rounded border border-current/20 px-1.5 py-0.5 align-baseline font-mono text-[11px] font-medium leading-none opacity-80 transition hover:opacity-100">[§${num + 1}]</button>`,
+      );
+    }
     return stash(
-      `<button type="button" data-cite-index="${num}" class="aligned-cite-chip inline-flex items-center rounded border border-current/20 px-1.5 py-0.5 align-baseline font-mono text-[11px] font-medium leading-none opacity-80 transition hover:opacity-100">[§${num + 1}]</button>`,
+      `<span class="inline-flex items-center rounded border border-current/20 px-1.5 py-0.5 align-baseline font-mono text-[11px] font-medium leading-none opacity-80">[§${num + 1}]</span>`,
     );
   });
 
-  // 6. Basic inline bold / italic
+  // 8. Basic inline bold / italic
   work = work.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
   work = work.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
 
-  // 7. Block formatting (headings, bullets, paragraphs)
+  return { work, tokens };
+}
+
+/**
+ * Safely converts inline Markdown + KaTeX math + cloze blanks into sanitized inline HTML
+ * (no block wrappers or nested <button> tags, safe inside <button> options and inline labels).
+ */
+export function renderSafeInlineMathMarkdown(source: string): string {
+  if (!source) return "";
+  const { work, tokens } = processInlineTokens(source, {
+    allowDisplayMath: false,
+    interactiveCitations: false,
+  });
+  return work.replace(/@@TOKEN_(\d+)@@/g, (_m, i: string) => tokens[Number(i)] ?? "");
+}
+
+/**
+ * Safely converts Markdown + KaTeX math ($...$ and $$...$$) + citation chips ([cite:N])
+ * into sanitized HTML without ever allowing raw HTML injection.
+ */
+export function renderSafeMathMarkdown(source: string): string {
+  if (!source) return "";
+
+  const { work, tokens } = processInlineTokens(source, {
+    allowDisplayMath: true,
+    interactiveCitations: true,
+  });
+
+  // Block formatting (headings, bullets, paragraphs)
   const blocks = work
     .split(/\n{2,}/)
     .map((b) => b.trim())
