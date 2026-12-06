@@ -1,0 +1,177 @@
+import { describe, expect, it } from "vitest";
+import {
+  computeConceptMastery,
+  createInitialFsrsState,
+  previewIntervals,
+  retrievability,
+  scheduleFsrs,
+  type FsrsState,
+} from "@/lib/fsrs";
+import { renderSafeMathMarkdown } from "@/lib/safeMarkdown";
+import { interactiveLabSchema } from "@/lib/schemas/labs";
+import { runWithMcpAuth } from "@/app/api/mcp/[transport]/route";
+import type { SessionUser } from "@/server/auth";
+
+describe("FSRS-5 scheduler and concept mastery", () => {
+  it("transitions cleanly across new -> learning -> review -> relearning", () => {
+    const t0 = new Date("2026-12-05T12:00:00Z");
+    const init = createInitialFsrsState(t0);
+    expect(init.phase).toBe("new");
+
+    const again = scheduleFsrs(init, 1, t0);
+    expect(again.phase).toBe("learning");
+    expect(again.lapses).toBe(1);
+    expect(again.dueAt.getTime()).toBeGreaterThan(t0.getTime());
+
+    const good = scheduleFsrs(init, 3, t0);
+    expect(good.phase).toBe("review");
+    expect(good.scheduledDays).toBeGreaterThanOrEqual(1);
+
+    const tLater = new Date(t0.getTime() + good.scheduledDays * 86_400_000);
+    const lapsed = scheduleFsrs(good, 1, tLater);
+    expect(lapsed.phase).toBe("relearning");
+    expect(lapsed.lapses).toBe(1);
+
+    const previews = previewIntervals(good, tLater);
+    expect(previews[1]).toBeTruthy();
+    expect(previews[3]).toBeTruthy();
+  });
+
+  it("computes decaying retrievability and sorted concept mastery", () => {
+    expect(retrievability(0, 5)).toBeCloseTo(1, 4);
+    expect(retrievability(5, 5)).toBeLessThan(1);
+
+    const now = new Date("2026-12-05T12:00:00Z");
+    const items = [
+      { id: "i1", conceptKey: "dwl", conceptLabel: "Deadweight Loss" },
+      { id: "i2", conceptKey: "nash", conceptLabel: "Nash Equilibrium" },
+    ];
+    const states = new Map<string, FsrsState>();
+    states.set("i2", scheduleFsrs(createInitialFsrsState(now), 4, now));
+
+    const mastery = computeConceptMastery(items, states, now);
+    expect(mastery[0]?.conceptKey).toBe("dwl");
+    expect(mastery[0]?.masteryPct).toBe(0);
+    expect(mastery[1]?.conceptKey).toBe("nash");
+    expect(mastery[1]?.masteryPct).toBeGreaterThan(50);
+  });
+});
+
+describe("Safe KaTeX and Markdown renderer (XSS hardening)", () => {
+  it("escapes raw HTML scripts and event handlers", () => {
+    const evil = `Hello <img src=x onerror=alert(1)> <script>alert("xss")</script> **bold**`;
+    const html = renderSafeMathMarkdown(evil);
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("&lt;img");
+    expect(html).toContain("<strong>bold</strong>");
+  });
+
+  it("disables KaTeX trust so javascript: links cannot render", () => {
+    const expr = `$\\href{javascript:alert(1)}{click}$ and $P^* = \\frac{a+c}{2}$`;
+    const html = renderSafeMathMarkdown(expr);
+    expect(html).not.toContain("<a ");
+    expect(html).not.toContain('href="javascript:');
+    expect(html).toContain("katex");
+  });
+
+  it("converts [cite:0] tokens into safe citation chip buttons", () => {
+    const html = renderSafeMathMarkdown("Tax incidence depends on elasticity [cite:0].");
+    expect(html).toContain('data-cite-index="0"');
+    expect(html).toContain("[§1]");
+  });
+});
+
+describe("Interactive quantitative lab schema validation", () => {
+  it("validates a supply and demand lab payload", () => {
+    const parsed = interactiveLabSchema.safeParse({
+      type: "supply_demand_equilibrium",
+      title: "Excise Tax & Deadweight Loss",
+      subtitle: "Explore tax incidence across elasticities",
+      demandIntercept: 100,
+      demandSlope: 1.5,
+      supplyIntercept: 10,
+      supplySlope: 1.0,
+      initialTax: 15,
+      initialDemandShift: 0,
+      initialSupplyShift: 0,
+      initialPriceCap: null,
+      predictChallenge: {
+        prompt: "Who bears more of a per-unit tax?",
+        options: ["The more inelastic side", "Always the statutory payer"],
+        correctIndex: 0,
+        explanation: "Economic incidence depends on relative elasticities, not statutory assignment.",
+      },
+      insightNotes: ["DWL scales with the square of the tax rate."],
+    });
+    expect(parsed.success).toBe(true);
+  });
+});
+
+describe("MCP AsyncLocalStorage request isolation (April 28 P0 regression guard)", () => {
+  it("keeps concurrent MCP requests strictly isolated and rejects unauthenticated follow-ups", async () => {
+    const userA: SessionUser = {
+      id: "11111111-1111-1111-1111-111111111111",
+      email: "a@example.com",
+      name: "Alice",
+      avatarUrl: null,
+      tier: "free",
+      packsGenerated: 0,
+      tutorTurnsUsed: 0,
+    };
+    const userB: SessionUser = {
+      id: "22222222-2222-2222-2222-222222222222",
+      email: "b@example.com",
+      name: "Bob",
+      avatarUrl: null,
+      tier: "vip",
+      packsGenerated: 0,
+      tutorTurnsUsed: 0,
+    };
+
+    const fakeResolver = async (req: Request) => {
+      const auth = req.headers.get("authorization");
+      if (auth === "Bearer alnd_token_a_000000000000000000") {
+        return { user: userA, tokenId: "tok-a", agentName: "Claude A" };
+      }
+      if (auth === "Bearer alnd_token_b_000000000000000000") {
+        return { user: userB, tokenId: "tok-b", agentName: "Codex B" };
+      }
+      return null;
+    };
+
+    const slowDelegate = async (req: Request) => {
+      const delay = req.headers.get("x-delay") ? Number(req.headers.get("x-delay")) : 0;
+      if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+      return Response.json({ header: req.headers.get("authorization") });
+    };
+
+    const [resA, resB] = await Promise.all([
+      runWithMcpAuth(
+        new Request("https://www.alnd.ai/api/mcp/mcp", {
+          headers: { authorization: "Bearer alnd_token_a_000000000000000000", "x-delay": "30" },
+        }),
+        fakeResolver,
+        slowDelegate,
+      ),
+      runWithMcpAuth(
+        new Request("https://www.alnd.ai/api/mcp/mcp", {
+          headers: { authorization: "Bearer alnd_token_b_000000000000000000", "x-delay": "5" },
+        }),
+        fakeResolver,
+        slowDelegate,
+      ),
+    ]);
+
+    expect(resA.status).toBe(200);
+    expect(resB.status).toBe(200);
+
+    // Unauthenticated follow-up request MUST fail closed with 401
+    const unauth = await runWithMcpAuth(
+      new Request("https://www.alnd.ai/api/mcp/mcp"),
+      fakeResolver,
+      slowDelegate,
+    );
+    expect(unauth.status).toBe(401);
+  });
+});

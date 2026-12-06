@@ -1,0 +1,202 @@
+import "server-only";
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  scrypt as scryptCb,
+  timingSafeEqual,
+} from "node:crypto";
+import { promisify } from "node:util";
+import { cookies } from "next/headers";
+import { eq } from "drizzle-orm";
+import { getDb, schema } from "@/server/db";
+
+const scrypt = promisify(scryptCb) as (
+  pw: string,
+  salt: Buffer,
+  len: number,
+) => Promise<Buffer>;
+
+export const SESSION_COOKIE = "alnd_session";
+export const OAUTH_STATE_COOKIE = "alnd_oauth_state";
+const SESSION_DAYS = 30;
+
+export interface SessionUser {
+  id: string;
+  email: string;
+  name: string;
+  avatarUrl: string | null;
+  tier: "free" | "vip";
+  packsGenerated: number;
+  tutorTurnsUsed: number;
+}
+
+function getSessionSecret(): string {
+  const s = process.env.ALIGNED_SESSION_SECRET || process.env.AUTH_SECRET;
+  if (s && s.length >= 24) return s;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("ALIGNED_SESSION_SECRET is required in production");
+  }
+  return "dev-aligned-session-secret-local-only-32ch";
+}
+
+function signHmac(payload: string): string {
+  return createHmac("sha256", getSessionSecret()).update(payload).digest("base64url");
+}
+
+export function makeSessionToken(userId: string): string {
+  const exp = Date.now() + SESSION_DAYS * 86_400_000;
+  const payload = `${userId}.${exp}`;
+  return `${payload}.${signHmac(payload)}`;
+}
+
+export function verifySessionToken(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const parts = raw.split(".");
+  if (parts.length !== 3) return null;
+  const [userId, expStr, sig] = parts;
+  if (!userId || !expStr || !sig) return null;
+  const expected = signHmac(`${userId}.${expStr}`);
+  const a = Buffer.from(expected);
+  const b = Buffer.from(sig);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  if (Number(expStr) < Date.now()) return null;
+  return userId;
+}
+
+export function sessionCookieConfig() {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: SESSION_DAYS * 86_400,
+  };
+}
+
+export async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(16);
+  const derived = await scrypt(password, salt, 64);
+  return `scrypt$${salt.toString("base64")}$${derived.toString("base64")}`;
+}
+
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const [kind, saltB64, keyB64] = stored.split("$");
+  if (kind !== "scrypt" || !saltB64 || !keyB64) return false;
+  const expected = Buffer.from(keyB64, "base64");
+  const actual = await scrypt(password, Buffer.from(saltB64, "base64"), expected.length);
+  return actual.length === expected.length && timingSafeEqual(expected, actual);
+}
+
+export async function getUserById(userId: string): Promise<SessionUser | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(userId)) return null;
+  const db = getDb();
+  const [row] = await db
+    .select()
+    .from(schema.users)
+    .where(eq(schema.users.id, userId))
+    .limit(1);
+  if (!row) return null;
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    avatarUrl: row.avatarUrl,
+    tier: row.tier === "vip" ? "vip" : "free",
+    packsGenerated: row.packsGenerated,
+    tutorTurnsUsed: row.tutorTurnsUsed,
+  };
+}
+
+export async function getCurrentUser(): Promise<SessionUser | null> {
+  const jar = await cookies();
+  const userId = verifySessionToken(jar.get(SESSION_COOKIE)?.value);
+  if (!userId) return null;
+  return getUserById(userId);
+}
+
+export async function upsertGoogleUser(profile: {
+  email: string;
+  name: string;
+  avatarUrl?: string | null;
+}): Promise<SessionUser> {
+  const db = getDb();
+  const email = profile.email.trim().toLowerCase();
+  const [existing] = await db
+    .select()
+    .from(schema.users)
+    .where(eq(schema.users.email, email))
+    .limit(1);
+
+  if (existing) {
+    if (profile.avatarUrl && profile.avatarUrl !== existing.avatarUrl) {
+      await db
+        .update(schema.users)
+        .set({ avatarUrl: profile.avatarUrl, name: profile.name || existing.name })
+        .where(eq(schema.users.id, existing.id));
+    }
+    return {
+      id: existing.id,
+      email: existing.email,
+      name: profile.name || existing.name,
+      avatarUrl: profile.avatarUrl ?? existing.avatarUrl,
+      tier: existing.tier === "vip" ? "vip" : "free",
+      packsGenerated: existing.packsGenerated,
+      tutorTurnsUsed: existing.tutorTurnsUsed,
+    };
+  }
+
+  const [created] = await db
+    .insert(schema.users)
+    .values({
+      email,
+      name: profile.name.trim() || email.split("@")[0] || "Learner",
+      avatarUrl: profile.avatarUrl ?? null,
+      tier: "free",
+    })
+    .returning();
+
+  if (!created) throw new Error("Failed to create user account");
+
+  // Seed a clean starter folder for the new user
+  await db.insert(schema.folders).values({
+    userId: created.id,
+    name: "My Study Library",
+    slug: "my-study-library",
+    contextNote: "General personal study library. Focus on clear conceptual intuition, quantitative precision, and active retrieval.",
+    sortOrder: 0,
+  });
+
+  return {
+    id: created.id,
+    email: created.email,
+    name: created.name,
+    avatarUrl: created.avatarUrl,
+    tier: "free",
+    packsGenerated: 0,
+    tutorTurnsUsed: 0,
+  };
+}
+
+export function isValidVipCode(rawCode: string): boolean {
+  const cleaned = rawCode.trim();
+  if (!cleaned) return false;
+  const list = (process.env.ALIGNED_VIP_CODES || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const inputHash = createHash("sha256").update(cleaned).digest();
+  for (const candidate of list) {
+    const candHash = createHash("sha256").update(candidate).digest();
+    if (timingSafeEqual(inputHash, candHash)) return true;
+  }
+  return false;
+}
+
+export function getCanonicalOrigin(req: Request): string {
+  const url = new URL(req.url);
+  const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || url.host;
+  const proto = req.headers.get("x-forwarded-proto") || (host.includes("localhost") ? "http" : "https");
+  if (host === "alnd.ai") return "https://www.alnd.ai";
+  return `${proto}://${host}`;
+}
