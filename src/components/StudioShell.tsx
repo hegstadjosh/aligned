@@ -4,9 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowLeft,
+  ArrowUpRight,
   BookOpen,
   Brain,
   Check,
+  ChevronRight,
   Copy,
   FileText,
   FlaskConical,
@@ -23,7 +26,6 @@ import {
   Plus,
   Send,
   Share2,
-  Sparkles,
   Sun,
   Terminal,
   Trash2,
@@ -38,6 +40,7 @@ import { MathMarkdown } from "@/components/MathMarkdown";
 import { ProblemSetView } from "@/components/ProblemSetView";
 import { ReviewDeckView } from "@/components/ReviewDeckView";
 import { InAppBrowserShield } from "@/components/InAppBrowserShield";
+import { BrandMark } from "@/components/BrandMark";
 import { byokHeaders, loadByok, saveByok, type ByokProvider } from "@/lib/byok";
 import { extractPdfInBrowser } from "@/lib/clientPdf";
 import { computeConceptMastery, type FsrsState } from "@/lib/fsrs";
@@ -102,6 +105,7 @@ export function StudioShell({
   );
   const [drawer, setDrawer] = useState<RightDrawer>(initialDrawer);
   const [composeOpen, setComposeOpen] = useState(initialCompose);
+  const [composeStep, setComposeStep] = useState<1 | 2>(1);
   const [highlightedChunk, setHighlightedChunk] = useState<number | null>(null);
   const [conceptFilter, setConceptFilter] = useState<string | null>(null);
   const [fsrsOverrides, setFsrsOverrides] = useState<Record<string, FsrsState>>({});
@@ -111,7 +115,7 @@ export function StudioShell({
   const [shareCopied, setShareCopied] = useState(false);
   const [forking, setForking] = useState(false);
 
-  // Composer state (5s Paste OR PDF OR URL)
+  // Composer state (1-decision-per-screen wizard)
   const [composeKind, setComposeKind] = useState<"paste" | "pdf" | "url">("paste");
   const [composeTitle, setComposeTitle] = useState("");
   const [composeText, setComposeText] = useState("");
@@ -215,14 +219,26 @@ export function StudioShell({
     });
   };
 
-  // Live concept mastery & due stats reflecting local ratings immediately
+  const openComposer = () => {
+    setComposeStep(1);
+    setGenError(null);
+    setComposeOpen(true);
+    setMobileRailOpen(false);
+  };
+
   const masteryStats = useMemo(() => {
     if (!initialPack) {
-      return { dueCount: 0, avgMastery: 0, concepts: [] as ReturnType<typeof computeConceptMastery> };
+      return {
+        dueCount: 0,
+        avgMastery: 0,
+        reviewedCount: 0,
+        concepts: [] as ReturnType<typeof computeConceptMastery>,
+      };
     }
     const stateMap = new Map<string, FsrsState>();
     const now = new Date();
     let dueCount = 0;
+    let reviewedCount = 0;
     for (const item of initialPack.reviewItems) {
       const st = fsrsOverrides[item.id] ?? {
         phase: item.fsrs.phase,
@@ -237,6 +253,7 @@ export function StudioShell({
       };
       stateMap.set(item.id, st);
       if (st.dueAt.getTime() <= now.getTime()) dueCount += 1;
+      if (st.reps > 0) reviewedCount += 1;
     }
     const concepts = computeConceptMastery(
       initialPack.reviewItems.map((r) => ({
@@ -251,10 +268,9 @@ export function StudioShell({
       concepts.length > 0
         ? Math.round(concepts.reduce((acc, c) => acc + c.masteryPct, 0) / concepts.length)
         : 0;
-    return { dueCount, avgMastery, concepts };
+    return { dueCount, avgMastery, reviewedCount, concepts };
   }, [initialPack, fsrsOverrides]);
 
-  // Merge local FSRS overrides back into review items so tab switching never wipes progress
   const mergedReviewItems = useMemo(() => {
     if (!initialPack) return [];
     return initialPack.reviewItems.map((item) => {
@@ -307,7 +323,7 @@ export function StudioShell({
         if (composeText.trim().length < 60) {
           throw new Error("Paste at least one paragraph (60+ characters).");
         }
-        setGenProgress("1/3 Indexing pasted reading and generating embeddings...");
+        setGenProgress("Step 1/3: Indexing reading passages and embeddings...");
         pages = [{ pageNumber: 1, text: composeText.trim() }];
       } else if (composeKind === "pdf") {
         if (!composePdf) throw new Error("Choose a PDF file first.");
@@ -321,10 +337,10 @@ export function StudioShell({
         pages = extracted.pages;
         figures = extracted.figures;
         setGenProgress(
-          `Extracted ${pages.length} pages${figures.length ? ` and ${figures.length} diagrams` : ""}. Synthesizing study pack...`,
+          `Extracted ${pages.length} pages${figures.length ? ` and ${figures.length} diagrams` : ""}. Building study pack...`,
         );
       } else {
-        setGenProgress("1/3 Fetching public URL and indexing passages...");
+        setGenProgress("Step 1/3: Fetching public URL and indexing passages...");
       }
 
       const finalTitle =
@@ -549,50 +565,58 @@ export function StudioShell({
   };
 
   const surfaceCls = dark
-    ? "dark bg-[#0b0e14] text-[#f5f5f4]"
-    : "bg-[#faf9f6] text-[#111318]";
+    ? "dark bg-[#0B0F15] text-[#F1F5F9]"
+    : "bg-[#F3F5F8] text-[#0E131B]";
+
+  const railBg = dark
+    ? "bg-[#080B10] border-white/10"
+    : "bg-[#EAEFF5] border-[#0E131B]/10";
 
   const railContent = (
     <div className="flex h-full flex-col justify-between overflow-y-auto p-4">
-      <div className="space-y-6">
-        {/* Brand + New Pack CTA */}
-        <div className="space-y-3">
+      <div className="space-y-5">
+        {/* Brand + Surface Mode Keycap */}
+        <div className="space-y-3.5">
           <div className="flex items-center justify-between">
-            <Link href="/" className="flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-md bg-current font-mono text-xs font-bold">
-                <span className={dark ? "text-[#0b0e14]" : "text-white"}>A</span>
-              </span>
-              <span className="text-sm font-semibold tracking-tight">AlignEd</span>
+            <Link href="/" className="flex items-center">
+              <BrandMark size="sm" inverted={dark} />
             </Link>
             <button
               type="button"
               onClick={toggleTheme}
-              aria-label="Toggle Paper or Obsidian surface"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-current/12 opacity-75 hover:opacity-100"
+              aria-label={dark ? "Switch to Drafting Vellum light theme" : "Switch to Oscilloscope Slate dark theme"}
+              title={dark ? "Drafting Vellum (Light)" : "Oscilloscope Slate (Dark)"}
+              className="alnd-keycap-secondary flex h-9 w-9 items-center justify-center rounded-lg"
             >
-              {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              {dark ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4 text-[#4A5565]" />}
             </button>
           </div>
 
           <button
             type="button"
-            onClick={() => {
-              setComposeOpen(true);
-              setMobileRailOpen(false);
-            }}
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#1e40af] text-xs font-medium text-white transition hover:bg-[#1e3a8a]"
+            onClick={openComposer}
+            className="alnd-keycap-primary flex h-11 w-full items-center justify-center gap-2 rounded-xl text-xs font-semibold"
           >
             <Plus className="h-4 w-4" />
-            New from Paste or PDF
+            <span>New Study Pack</span>
           </button>
         </div>
 
-        {/* Ambient Mastery Strip (Glanceable, zero navigation) */}
+        {/* Visual Mastery Gauge Card */}
         {initialPack && (
-          <div className="space-y-2 border-y border-current/10 py-3.5">
-            <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.14em] opacity-65">
-              <span>Ambient Mastery</span>
-              <span className="tabular-nums">{masteryStats.avgMastery}%</span>
+          <div className="alnd-plate space-y-3 rounded-xl p-3.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-display font-semibold">Mastery gauge</span>
+              <span className="font-mono text-[11px] font-semibold tabular-nums text-[#E04F26]">
+                {masteryStats.reviewedCount > 0 ? `${masteryStats.avgMastery}%` : "Ready"}
+              </span>
+            </div>
+
+            <div className="h-1.5 overflow-hidden rounded-full bg-current/10">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#E04F26] to-[#2DD4A0] transition-all duration-300"
+                style={{ width: `${Math.max(masteryStats.reviewedCount > 0 ? 8 : 0, masteryStats.avgMastery)}%` }}
+              />
             </div>
 
             <button
@@ -602,40 +626,50 @@ export function StudioShell({
                 setActiveTab("review");
                 setMobileRailOpen(false);
               }}
-              className="flex w-full items-center justify-between rounded-lg border border-current/12 px-3 py-2 text-left text-xs transition hover:border-blue-600/50"
+              className="alnd-keycap-secondary flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-medium"
             >
-              <span className="font-medium">Due for FSRS-5</span>
-              <span className="font-mono font-semibold tabular-nums text-blue-700 dark:text-sky-400">
-                {masteryStats.dueCount}
+              <span>Review queue</span>
+              <span className="rounded-md bg-[#E04F26]/14 px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums text-[#E04F26]">
+                {masteryStats.dueCount} due
               </span>
             </button>
 
-            {masteryStats.concepts.slice(0, 3).map((c) => (
-              <button
-                key={c.conceptKey}
-                type="button"
-                onClick={() => {
-                  setConceptFilter(c.conceptKey);
-                  setActiveTab("review");
-                  setMobileRailOpen(false);
-                }}
-                className="flex w-full items-center justify-between px-1 py-1 text-left text-xs opacity-80 hover:opacity-100"
-              >
-                <span className="truncate pr-2">{c.conceptLabel}</span>
-                <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-70">
-                  {c.masteryPct}%
-                </span>
-              </button>
-            ))}
+            <div className="space-y-2 pt-0.5">
+              {masteryStats.concepts.slice(0, 3).map((c) => (
+                <button
+                  key={c.conceptKey}
+                  type="button"
+                  onClick={() => {
+                    setConceptFilter(c.conceptKey);
+                    setActiveTab("review");
+                    setMobileRailOpen(false);
+                  }}
+                  className="group block w-full text-left"
+                >
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="truncate pr-2 font-medium text-[#0E131B] opacity-85 group-hover:text-[#E04F26] group-hover:opacity-100 dark:text-slate-200">
+                      {c.conceptLabel}
+                    </span>
+                    <span className="shrink-0 font-mono text-[10px] tabular-nums text-[#4A5565] dark:text-slate-400">
+                      {c.masteryPct > 0 ? `${c.masteryPct}%` : "New"}
+                    </span>
+                  </div>
+                  <div className="mt-1 h-1 overflow-hidden rounded-full bg-current/10">
+                    <div
+                      className="h-full rounded-full bg-[#0D8A6A] dark:bg-emerald-400"
+                      style={{ width: `${c.masteryPct}%` }}
+                    />
+                  </div>
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
         {/* User Folders & Inherited Context Memory */}
         {user && (
           <div className="space-y-2">
-            <p className="font-mono text-[10px] uppercase tracking-[0.14em] opacity-60">
-              Folders &amp; AI Context
-            </p>
+            <p className="px-1 font-display text-xs font-semibold opacity-70">Course folders</p>
             <div className="space-y-1">
               {folders.map((f) => (
                 <div key={f.id} className="rounded-lg border border-transparent hover:border-current/10">
@@ -650,9 +684,9 @@ export function StudioShell({
                         setEditingFolderId(editingFolderId === f.id ? null : f.id);
                         setFolderNoteDraft(f.contextNote);
                       }}
-                      className="font-mono text-[10px] text-blue-700 hover:underline dark:text-sky-400"
+                      className="font-mono text-[10px] font-semibold text-[#E04F26] hover:underline"
                     >
-                      Memory
+                      Context
                     </button>
                   </div>
                   {editingFolderId === f.id && (
@@ -662,14 +696,14 @@ export function StudioShell({
                         value={folderNoteDraft}
                         onChange={(e) => setFolderNoteDraft(e.target.value)}
                         placeholder="Course context inherited by packs and tutor chats in this folder..."
-                        className="w-full rounded border border-current/15 bg-transparent p-2 text-[11px] outline-none"
+                        className="w-full rounded-lg border border-current/15 bg-transparent p-2 text-[11px] outline-none focus:border-[#E04F26]"
                       />
                       <button
                         type="button"
                         onClick={() => void handleSaveFolderNote(f.id)}
-                        className="h-7 rounded bg-blue-700 px-2.5 text-[11px] font-medium text-white"
+                        className="alnd-keycap-primary h-7 rounded-lg px-2.5 text-[11px] font-semibold"
                       >
-                        Save Context
+                        Save context
                       </button>
                     </div>
                   )}
@@ -682,12 +716,12 @@ export function StudioShell({
                 value={newFolderName}
                 onChange={(e) => setNewFolderName(e.target.value)}
                 placeholder="New folder..."
-                className="h-8 min-w-0 flex-1 rounded-md border border-current/12 bg-transparent px-2.5 text-xs outline-none focus:border-blue-600"
+                className="h-8 min-w-0 flex-1 rounded-lg border border-current/12 bg-white/60 px-2.5 text-xs outline-none focus:border-[#E04F26] dark:bg-white/5"
               />
               <button
                 type="button"
                 onClick={() => void handleCreateFolder()}
-                className="h-8 rounded-md border border-current/15 px-2.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                className="alnd-keycap-secondary h-8 rounded-lg px-2.5 text-xs font-semibold"
               >
                 Add
               </button>
@@ -698,9 +732,7 @@ export function StudioShell({
         {/* User Study Packs */}
         {sidebar.userPacks.length > 0 && (
           <div className="space-y-1.5">
-            <p className="font-mono text-[10px] uppercase tracking-[0.14em] opacity-60">
-              Your Study Packs
-            </p>
+            <p className="px-1 font-display text-xs font-semibold opacity-70">Your study packs</p>
             {sidebar.userPacks.map((p) => {
               const active = initialPack?.slug === p.slug;
               return (
@@ -708,14 +740,17 @@ export function StudioShell({
                   key={p.id}
                   href={`/pack/${p.slug}`}
                   onClick={() => setMobileRailOpen(false)}
-                  className={`block rounded-lg px-2.5 py-2 text-xs transition ${
+                  className={`relative block rounded-xl px-3 py-2.5 text-xs transition ${
                     active
-                      ? "bg-blue-700/12 font-semibold text-blue-800 dark:bg-sky-400/15 dark:text-sky-300"
-                      : "opacity-80 hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/5"
+                      ? "alnd-pill-active font-semibold"
+                      : "opacity-80 hover:bg-black/[0.04] hover:opacity-100 dark:hover:bg-white/[0.05]"
                   }`}
                 >
-                  <div className="truncate">{p.title}</div>
-                  <div className="mt-0.5 font-mono text-[10px] opacity-65">{p.subject}</div>
+                  {active && (
+                    <span className="absolute inset-y-2 left-1 w-1 rounded-full bg-[#E04F26]" />
+                  )}
+                  <div className="truncate pl-1.5">{p.title}</div>
+                  <div className="mt-0.5 pl-1.5 font-mono text-[10px] opacity-65">{p.subject}</div>
                 </Link>
               );
             })}
@@ -724,8 +759,8 @@ export function StudioShell({
 
         {/* Flagship Open Courses */}
         <div className="space-y-1.5">
-          <p className="font-mono text-[10px] uppercase tracking-[0.14em] opacity-60">
-            Free Open Courses
+          <p className="px-1 font-display text-xs font-semibold text-[#4A5565] dark:text-slate-400">
+            Open courses
           </p>
           {sidebar.flagships.map((p) => {
             const active = initialPack?.slug === p.slug;
@@ -734,32 +769,37 @@ export function StudioShell({
                 key={p.id}
                 href={`/pack/${p.slug}`}
                 onClick={() => setMobileRailOpen(false)}
-                className={`block rounded-lg px-2.5 py-2 text-xs transition ${
+                className={`relative block rounded-xl px-3 py-2.5 text-xs transition ${
                   active
-                    ? "bg-blue-700/12 font-semibold text-blue-800 dark:bg-sky-400/15 dark:text-sky-300"
-                    : "opacity-80 hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/5"
+                    ? "alnd-pill-active font-semibold"
+                    : "text-[#0E131B]/85 hover:bg-black/[0.04] hover:text-[#0E131B] dark:text-slate-200/85 dark:hover:bg-white/[0.05] dark:hover:text-white"
                 }`}
               >
-                <div className="truncate">{p.title}</div>
-                <div className="mt-0.5 font-mono text-[10px] opacity-65">{p.subject}</div>
+                {active && (
+                  <span className="absolute inset-y-2 left-1 w-1 rounded-full bg-[#E04F26]" />
+                )}
+                <div className="line-clamp-2 pl-1.5 leading-snug">{p.title}</div>
+                <div className="mt-1 pl-1.5 font-mono text-[10px] text-[#4A5565] dark:text-slate-400">
+                  {p.subject}
+                </div>
               </Link>
             );
           })}
         </div>
       </div>
 
-      {/* Bottom Rail Actions */}
-      <div className="mt-6 space-y-1.5 border-t border-current/10 pt-3">
+      {/* Bottom Rail Controls (Connect AI only inside mobile drawer to avoid duplicating header button on desktop) */}
+      <div className="mt-6 space-y-2 border-t border-current/10 pt-3.5">
         <button
           type="button"
           onClick={() => {
             setDrawer("connect");
             setMobileRailOpen(false);
           }}
-          className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium opacity-85 hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/5"
+          className="alnd-keycap-secondary flex h-9 w-full items-center gap-2 rounded-xl px-3 text-xs font-semibold lg:hidden"
         >
-          <Terminal className="h-3.5 w-3.5" />
-          Connect Your AI (MCP)
+          <Terminal className="h-3.5 w-3.5 text-[#E04F26]" />
+          <span>Connect AI (MCP)</span>
         </button>
         <button
           type="button"
@@ -767,14 +807,16 @@ export function StudioShell({
             setDrawer("account");
             setMobileRailOpen(false);
           }}
-          className="flex h-9 w-full items-center justify-between rounded-lg px-2.5 text-xs font-medium opacity-85 hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/5"
+          className="alnd-keycap-secondary flex h-9 w-full items-center justify-between rounded-xl px-3 text-xs font-semibold"
         >
           <span className="flex items-center gap-2 truncate">
-            <User className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{user ? user.name : "Sign In / API Key"}</span>
+            <User className="h-3.5 w-3.5 shrink-0 opacity-75" />
+            <span className="truncate">{user ? user.name : "Sign in / API key"}</span>
           </span>
           {byokActive && (
-            <span className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400">BYOK</span>
+            <span className="font-mono text-[10px] font-bold text-[#0D8A6A] dark:text-emerald-400">
+              BYOK
+            </span>
           )}
         </button>
       </div>
@@ -784,31 +826,31 @@ export function StudioShell({
   return (
     <div className={`min-h-screen transition-colors ${surfaceCls}`}>
       <div className="flex min-h-screen">
-        {/* Desktop Left Rail */}
-        <aside className="hidden w-64 shrink-0 border-r border-current/10 lg:block">
+        {/* Desktop Left Workbench Rail */}
+        <aside className={`hidden w-[272px] shrink-0 border-r lg:block ${railBg}`}>
           <div className="sticky top-0 h-screen">{railContent}</div>
         </aside>
 
         {/* Mobile Left Rail Drawer */}
         {mobileRailOpen && (
           <div role="dialog" aria-modal="true" aria-label="Course navigation" className="fixed inset-0 z-50 flex lg:hidden">
-            <div className={`w-72 border-r border-current/10 ${surfaceCls}`}>{railContent}</div>
+            <div className={`w-72 border-r ${railBg}`}>{railContent}</div>
             <button
               type="button"
               aria-label="Close navigation"
-              className="flex-1 bg-black/45"
+              className="flex-1 bg-black/45 backdrop-blur-[1px]"
               onClick={() => setMobileRailOpen(false)}
             />
           </div>
         )}
 
-        {/* Main Center Workspace */}
-        <div className="flex min-w-0 flex-1 flex-col">
+        {/* Main Center Drafting Canvas */}
+        <div className="alnd-grid-canvas flex min-w-0 flex-1 flex-col">
           {/* Shared Pack Banner */}
           {sharedBanner && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-600/25 bg-blue-600/10 px-4 py-2.5 text-xs sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E04F26]/25 bg-[#E04F26]/10 px-4 py-2.5 text-xs sm:px-6">
               <span>
-                Shared Course Pack · {sharedBanner.viewsCount} views ·{" "}
+                Shared study pack ({sharedBanner.viewsCount} views):{" "}
                 {sharedBanner.permission === "fork"
                   ? "Interact freely or fork a personal copy."
                   : "Interactive read-only preview."}
@@ -818,41 +860,43 @@ export function StudioShell({
                   type="button"
                   disabled={forking}
                   onClick={() => void handleForkShared()}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md bg-blue-700 px-3 font-medium text-white hover:bg-blue-800"
+                  className="alnd-keycap-primary inline-flex h-8 items-center gap-1.5 rounded-lg px-3 font-semibold"
                 >
                   {forking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <GitFork className="h-3.5 w-3.5" />}
-                  Fork into My Library
+                  Fork into library
                 </button>
               )}
             </div>
           )}
 
-          {/* Top Action Bar */}
+          {/* Top Instrument Action Bar */}
           <header
-            className={`sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-current/10 px-4 backdrop-blur-md sm:px-6 ${
-              dark ? "bg-[#0b0e14]/92" : "bg-[#faf9f6]/92"
+            className={`sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b px-4 backdrop-blur-xl sm:px-6 ${
+              dark
+                ? "border-white/10 bg-[#0B0F15]/88"
+                : "border-[#0E131B]/10 bg-[#F3F5F8]/88"
             }`}
           >
-            <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
               <button
                 type="button"
                 aria-label="Open navigation"
                 onClick={() => setMobileRailOpen(true)}
-                className="flex h-10 w-10 items-center justify-center rounded-lg border border-current/12 lg:hidden"
+                className="alnd-keycap-secondary flex h-10 w-10 shrink-0 items-center justify-center rounded-xl lg:hidden"
               >
                 <Menu className="h-4 w-4" />
               </button>
               <div className="min-w-0">
-                <p className="truncate font-mono text-[10px] uppercase tracking-[0.14em] opacity-60">
-                  {initialPack ? `${initialPack.subject} · ${initialPack.difficulty}` : "AlignEd Studio"}
+                <p className="truncate font-mono text-[11px] font-medium text-[#E04F26]">
+                  {initialPack ? `${initialPack.subject} / ${initialPack.difficulty}` : "AlignEd Studio"}
                 </p>
-                <h1 className="truncate text-sm font-semibold tracking-tight sm:text-base">
-                  {initialPack ? initialPack.title : "Select or Create a Study Pack"}
+                <h1 className="font-display truncate text-sm font-bold sm:text-lg">
+                  {initialPack ? initialPack.title : "Select or create a study pack"}
                 </h1>
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               {initialPack && (
                 <>
                   <button
@@ -860,20 +904,22 @@ export function StudioShell({
                     aria-label={shareCopied ? "Share link copied" : "Share study pack"}
                     title="Share study pack"
                     onClick={() => void handleCreateShare()}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-current/14 px-3 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5 sm:h-9"
+                    className="alnd-keycap-secondary inline-flex h-10 w-10 shrink-0 items-center justify-center gap-1.5 rounded-xl text-xs font-semibold sm:h-9 sm:w-auto sm:px-3"
                   >
-                    {shareCopied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Share2 className="h-3.5 w-3.5" />}
-                    <span className="hidden sm:inline">{shareCopied ? "Link Copied" : "Share"}</span>
+                    {shareCopied ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <Share2 className="h-3.5 w-3.5" />
+                    )}
+                    <span className="hidden sm:inline">{shareCopied ? "Copied" : "Share"}</span>
                   </button>
                   <button
                     type="button"
                     aria-label="Toggle Socratic Tutor"
                     title="Toggle Socratic Tutor"
                     onClick={() => setDrawer(drawer === "tutor" ? null : "tutor")}
-                    className={`inline-flex h-10 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition sm:h-9 ${
-                      drawer === "tutor"
-                        ? "bg-blue-700 text-white"
-                        : "border border-current/14 hover:bg-black/5 dark:hover:bg-white/5"
+                    className={`inline-flex h-10 w-10 shrink-0 items-center justify-center gap-1.5 rounded-xl text-xs font-semibold sm:h-9 sm:w-auto sm:px-3.5 ${
+                      drawer === "tutor" ? "alnd-keycap-primary" : "alnd-keycap-secondary"
                     }`}
                   >
                     <MessageSquare className="h-3.5 w-3.5" />
@@ -886,10 +932,12 @@ export function StudioShell({
                 aria-label="Connect AI via MCP"
                 title="Connect AI via MCP"
                 onClick={() => setDrawer(drawer === "connect" ? null : "connect")}
-                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-current/14 px-3 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5 sm:h-9"
+                className={`hidden h-10 shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold sm:h-9 lg:inline-flex ${
+                  drawer === "connect" ? "alnd-keycap-primary" : "alnd-keycap-secondary"
+                }`}
               >
                 <Terminal className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">Connect AI</span>
+                <span>Connect AI</span>
               </button>
             </div>
           </header>
@@ -900,26 +948,26 @@ export function StudioShell({
               <button
                 type="button"
                 onClick={() => setShareUrl(null)}
-                className="opacity-70 hover:opacity-100"
+                className="font-semibold opacity-75 hover:opacity-100"
               >
                 Dismiss
               </button>
             </div>
           )}
 
-          {/* Main Content Body */}
+          {/* Main Workspace Surface */}
           <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 sm:px-6">
             {initialPack ? (
               <div className="space-y-6">
-                {/* Segmented Modality Bar */}
-                <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-current/10 pb-2.5">
+                {/* Recessed Debossed Modality Track with Floating Active Pill */}
+                <div className="alnd-trough flex max-w-full items-center justify-between gap-0.5 overflow-x-auto whitespace-nowrap rounded-2xl p-1 sm:justify-start sm:gap-1 sm:p-1.5">
                   {(
                     [
                       { id: "lab" as StudioTab, label: "Interactive Lab", shortLabel: "Lab", icon: FlaskConical, show: initialPack.interactiveLabs.length > 0 },
-                      { id: "guide" as StudioTab, label: "Cited Study Guide", shortLabel: "Guide", icon: BookOpen, show: Boolean(initialPack.studyGuide) },
+                      { id: "guide" as StudioTab, label: "Study Guide", shortLabel: "Guide", icon: BookOpen, show: Boolean(initialPack.studyGuide) },
                       { id: "problems" as StudioTab, label: "Worked Problems", shortLabel: "Problems", icon: ListChecks, show: Boolean(initialPack.problemSet) },
-                      { id: "review" as StudioTab, label: `Spaced Review (${masteryStats.dueCount})`, shortLabel: `Review (${masteryStats.dueCount})`, icon: Brain, show: initialPack.reviewItems.length > 0 },
-                      { id: "sources" as StudioTab, label: `Sources (${initialPack.sourceChunks.length})`, shortLabel: `Sources (${initialPack.sourceChunks.length})`, icon: FileText, show: true },
+                      { id: "review" as StudioTab, label: `Spaced Review (${masteryStats.dueCount})`, shortLabel: "Review", icon: Brain, show: initialPack.reviewItems.length > 0 },
+                      { id: "sources" as StudioTab, label: `Sources (${initialPack.sourceChunks.length})`, shortLabel: "Sources", icon: FileText, show: true },
                     ] as const
                   )
                     .filter((t) => t.show)
@@ -931,13 +979,13 @@ export function StudioShell({
                           key={tab.id}
                           type="button"
                           onClick={() => setActiveTab(tab.id)}
-                          className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition sm:px-3.5 ${
+                          className={`inline-flex h-10 shrink-0 items-center gap-1 rounded-xl px-2.5 text-xs font-medium transition sm:gap-1.5 sm:px-3.5 ${
                             active
-                              ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-950"
-                              : "opacity-75 hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/5"
+                              ? "alnd-pill-active font-semibold"
+                              : "opacity-75 hover:opacity-100"
                           }`}
                         >
-                          <Icon className="h-3.5 w-3.5" />
+                          <Icon className={`hidden h-3.5 w-3.5 shrink-0 min-[480px]:block ${active ? "text-[#E04F26]" : ""}`} />
                           <span className="sm:hidden">{tab.shortLabel}</span>
                           <span className="hidden sm:inline">{tab.label}</span>
                         </button>
@@ -956,12 +1004,12 @@ export function StudioShell({
 
                 {activeTab === "guide" && initialPack.studyGuide && (
                   <div className="space-y-6">
-                    <div className="border-b border-current/10 pb-5">
+                    <div className="alnd-plate rounded-2xl p-5 sm:p-6">
                       <MathMarkdown
                         content={initialPack.studyGuide.overview}
-                        className="text-sm leading-relaxed opacity-85"
+                        className="max-w-[68ch] text-sm leading-relaxed opacity-90"
                       />
-                      <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                      <div className="mt-5 grid gap-3 sm:grid-cols-2">
                         {initialPack.studyGuide.keyConcepts.map((kc) => (
                           <button
                             key={kc.key}
@@ -970,12 +1018,15 @@ export function StudioShell({
                               setConceptFilter(kc.key);
                               setActiveTab("review");
                             }}
-                            className="rounded-lg border border-current/12 p-3 text-left transition hover:border-blue-600/50"
+                            className="alnd-keycap-secondary rounded-xl p-3.5 text-left"
                           >
-                            <div className="font-mono text-[11px] font-semibold text-blue-700 dark:text-sky-400">
-                              {kc.label}
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-display text-xs font-bold text-[#E04F26]">
+                                {kc.label}
+                              </span>
+                              <ArrowUpRight className="h-3.5 w-3.5 opacity-50" />
                             </div>
-                            <p className="mt-1 text-xs opacity-80">
+                            <p className="mt-1 text-xs leading-relaxed opacity-80">
                               <MathMarkdown inline content={kc.oneLine} />
                             </p>
                           </button>
@@ -984,21 +1035,19 @@ export function StudioShell({
                     </div>
 
                     {initialPack.figures.length > 0 && (
-                      <div className="space-y-3 border-b border-current/10 pb-6">
-                        <p className="font-mono text-[11px] uppercase tracking-[0.14em] opacity-65">
-                          Extracted Source Figures
-                        </p>
+                      <div className="space-y-3">
+                        <h2 className="font-display text-base font-bold">Extracted source figures</h2>
                         <div className="grid gap-4 sm:grid-cols-2">
                           {initialPack.figures.map((fig) => (
-                            <figure key={fig.id} className="overflow-hidden rounded-xl border border-current/12">
+                            <figure key={fig.id} className="alnd-plate overflow-hidden rounded-2xl">
                               <img
                                 src={fig.dataUrl}
                                 alt={fig.label}
-                                className="max-h-64 w-full object-contain bg-white p-2"
+                                className="max-h-64 w-full bg-white object-contain p-3"
                               />
-                              <figcaption className="border-t border-current/10 px-3 py-2 text-xs">
+                              <figcaption className="border-t border-current/10 px-4 py-2.5 text-xs">
                                 <span className="font-semibold">{fig.label}</span> (p. {fig.pageNumber})
-                                {fig.caption && <span className="block opacity-75">{fig.caption}</span>}
+                                {fig.caption && <span className="mt-0.5 block opacity-75">{fig.caption}</span>}
                               </figcaption>
                             </figure>
                           ))}
@@ -1006,18 +1055,19 @@ export function StudioShell({
                       </div>
                     )}
 
-                    <div className="space-y-8">
+                    <div className="alnd-plate space-y-8 rounded-2xl p-5 sm:p-7">
                       {initialPack.studyGuide.sections.map((sec) => (
-                        <section key={sec.id} className="space-y-2.5">
-                          <h2 className="text-lg font-semibold tracking-tight">{sec.heading}</h2>
+                        <section key={sec.id} className="space-y-2.5 border-b border-current/10 pb-7 last:border-b-0 last:pb-0">
+                          <h2 className="font-display text-xl font-bold">{sec.heading}</h2>
                           <MathMarkdown
                             content={sec.bodyMarkdown}
                             onCitationClick={jumpToCitation}
-                            className="text-sm leading-relaxed opacity-90"
+                            className="max-w-[68ch] text-sm leading-relaxed opacity-90"
                           />
-                          <p className="border-l-2 border-blue-700 pl-3 text-xs font-medium text-blue-700 dark:border-sky-400 dark:text-sky-300">
-                            Takeaway: <MathMarkdown inline content={sec.takeaway} />
-                          </p>
+                          <div className="mt-3 rounded-xl border-l-3 border-[#E04F26] bg-[#E04F26]/[0.06] px-4 py-2.5 text-xs font-medium leading-relaxed">
+                            <span className="font-mono font-semibold text-[#E04F26]">Takeaway: </span>
+                            <MathMarkdown inline content={sec.takeaway} />
+                          </div>
                         </section>
                       ))}
                     </div>
@@ -1047,38 +1097,37 @@ export function StudioShell({
                 {activeTab === "sources" && (
                   <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="font-mono text-xs opacity-70">
-                        Every citation chip in the Study Guide, Problem Set, and Socratic Tutor maps
-                        directly to an indexed source passage below.
+                      <p className="text-xs opacity-75">
+                        Every citation chip in the study guide, worked problems, and Socratic tutor links to an indexed passage below.
                       </p>
                       {highlightedChunk !== null && (
                         <button
                           type="button"
                           onClick={() => setHighlightedChunk(null)}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-600/35 bg-blue-600/10 px-2.5 font-mono text-[11px] text-blue-700 dark:text-sky-300"
+                          className="alnd-keycap-secondary inline-flex h-8 items-center gap-1.5 rounded-lg px-3 font-mono text-[11px] font-semibold text-[#E04F26]"
                         >
-                          Showing cited passage [§{highlightedChunk + 1}] · Clear
+                          Showing [§{highlightedChunk + 1}] ×
                         </button>
                       )}
                     </div>
-                    <div className="divide-y divide-current/10 border-y border-current/10">
+                    <div className="alnd-plate divide-y divide-current/10 overflow-hidden rounded-2xl">
                       {initialPack.sourceChunks.map((chunk) => {
                         const isHit = highlightedChunk === chunk.chunkIndex;
                         return (
                           <div
                             key={chunk.id}
                             id={`source-chunk-${chunk.chunkIndex}`}
-                            className={`py-4 transition ${
-                              isHit ? "bg-blue-600/10 px-3 ring-1 ring-blue-600/40" : ""
+                            className={`p-4 transition sm:px-5 ${
+                              isHit ? "bg-[#E04F26]/10 ring-1 ring-inset ring-[#E04F26]/45" : ""
                             }`}
                           >
-                            <div className="flex items-center justify-between font-mono text-[11px] opacity-70">
-                              <span className="font-semibold text-blue-700 dark:text-sky-400">
+                            <div className="flex items-center justify-between font-mono text-[11px]">
+                              <span className="font-semibold text-[#E04F26]">
                                 [§{chunk.chunkIndex + 1}] {chunk.heading}
                               </span>
-                              <span>Page {chunk.pageNumber}</span>
+                              <span className="opacity-65">Page {chunk.pageNumber}</span>
                             </div>
-                            <p className="mt-1.5 text-sm leading-relaxed opacity-85">
+                            <p className="mt-2 max-w-[68ch] text-sm leading-relaxed opacity-90">
                               {chunk.content}
                             </p>
                           </div>
@@ -1089,11 +1138,19 @@ export function StudioShell({
                 )}
               </div>
             ) : (
-              <div className="py-12 text-center">
-                <h2 className="text-xl font-semibold">Open a flagship course or create a new pack</h2>
+              <div className="alnd-plate mx-auto max-w-lg rounded-2xl p-8 text-center">
+                <h2 className="font-display text-xl font-bold">Open a course or build a new pack</h2>
                 <p className="mt-2 text-sm opacity-75">
-                  Paste a confusing paragraph, drop a textbook PDF, or pick a flagship course from the left rail.
+                  Paste a confusing passage, drop a textbook PDF, or choose one of the open courses from the left bench.
                 </p>
+                <button
+                  type="button"
+                  onClick={openComposer}
+                  className="alnd-keycap-primary mt-5 inline-flex h-11 items-center gap-2 rounded-xl px-5 text-xs font-semibold"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>New Study Pack</span>
+                </button>
               </div>
             )}
           </main>
@@ -1106,7 +1163,7 @@ export function StudioShell({
               type="button"
               aria-label="Close drawer backdrop"
               onClick={() => setDrawer(null)}
-              className="fixed inset-0 z-30 bg-black/35 backdrop-blur-[1px]"
+              className="fixed inset-0 z-30 bg-black/40 backdrop-blur-[2px]"
             />
             <aside
               role="dialog"
@@ -1118,449 +1175,455 @@ export function StudioShell({
                     ? "Connect Your AI (MCP)"
                     : "Account, Quota and API Key"
               }
-              className={`fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col border-l border-current/12 shadow-2xl ${
-                dark ? "bg-[#0b0e14] text-[#f5f5f4]" : "bg-[#faf9f6] text-[#111318]"
+              className={`fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col border-l shadow-2xl ${
+                dark
+                  ? "border-white/12 bg-[#0B0F15] text-[#F1F5F9]"
+                  : "border-[#0E131B]/12 bg-[#F3F5F8] text-[#0E131B]"
               }`}
             >
-            <div className="flex h-14 items-center justify-between border-b border-current/10 px-4">
-              <span className="font-mono text-xs font-semibold uppercase tracking-[0.12em]">
-                {drawer === "tutor"
-                  ? "Grounded Socratic Tutor"
-                  : drawer === "connect"
-                    ? "Connect Your AI (MCP)"
-                    : "Account, Quota & BYOK"}
-              </span>
-              <button
-                type="button"
-                aria-label="Close drawer"
-                onClick={() => setDrawer(null)}
-                className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-black/5 dark:hover:bg-white/5"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {drawer === "tutor" && (
-              <div className="flex flex-1 flex-col overflow-hidden">
-                <div className="flex items-center justify-between border-b border-current/10 px-4 py-2.5 text-xs">
-                  <span className="opacity-70">Pedagogy mode:</span>
-                  <div className="inline-flex rounded-md border border-current/15 p-0.5 font-mono text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => setTutorMode("socratic")}
-                      className={`rounded px-2.5 py-1 ${
-                        tutorMode === "socratic" ? "bg-blue-700 text-white" : "opacity-75"
-                      }`}
-                    >
-                      Socratic Hints
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTutorMode("direct")}
-                      className={`rounded px-2.5 py-1 ${
-                        tutorMode === "direct" ? "bg-blue-700 text-white" : "opacity-75"
-                      }`}
-                    >
-                      Direct Explain
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex-1 space-y-4 overflow-y-auto p-4">
-                  {chatMessages.length === 0 && (
-                    <div className="space-y-3 text-xs opacity-80">
-                      <p>
-                        Ask anything about <strong>{initialPack?.title}</strong>. Answers cite exact
-                        passages and inherit your folder context memory.
-                      </p>
-                      <div className="space-y-1.5">
-                        {[
-                          "Quiz me on the single hardest concept here without giving away the answer.",
-                          "Walk me through the intuition behind the main equation step by step.",
-                          "Give me a fresh real-world counterexample to test my understanding.",
-                        ].map((q, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            onClick={() => void handleSendTutor(q)}
-                            className="block w-full rounded-lg border border-current/12 px-3 py-2 text-left hover:border-blue-600/50"
-                          >
-                            {q}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {chatMessages.map((m, idx) => (
-                    <div
-                      key={idx}
-                      className={`rounded-xl px-3.5 py-2.5 text-sm ${
-                        m.role === "user"
-                          ? "ml-8 bg-blue-700 text-white"
-                          : "mr-4 border border-current/12 bg-black/[0.025] dark:bg-white/[0.04]"
-                      }`}
-                    >
-                      <MathMarkdown
-                        content={m.content || "..."}
-                        onCitationClick={jumpToCitation}
-                      />
-                    </div>
-                  ))}
-                  {chatError && (
-                    <p className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-300">
-                      {chatError}
-                    </p>
-                  )}
-                </div>
-
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void handleSendTutor();
-                  }}
-                  className="flex gap-2 border-t border-current/10 p-3"
+              <div className="flex h-16 items-center justify-between border-b border-current/10 px-5">
+                <span className="font-display text-sm font-bold">
+                  {drawer === "tutor"
+                    ? "Socratic Tutor"
+                    : drawer === "connect"
+                      ? "Connect Your AI (MCP)"
+                      : "Account, Quota & API Key"}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Close drawer"
+                  onClick={() => setDrawer(null)}
+                  className="alnd-keycap-secondary flex h-9 w-9 items-center justify-center rounded-xl"
                 >
-                  <input
-                    type="text"
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    placeholder="Ask a question or test your intuition..."
-                    className="h-10 min-w-0 flex-1 rounded-lg border border-current/15 bg-transparent px-3 text-sm outline-none focus:border-blue-600"
-                  />
-                  <button
-                    type="submit"
-                    disabled={chatLoading}
-                    aria-label="Send message"
-                    className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50"
-                  >
-                    {chatLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                  </button>
-                </form>
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-            )}
 
-            {drawer === "connect" && (
-              <div className="flex-1 space-y-5 overflow-y-auto p-5 text-sm">
-                <p className="leading-relaxed opacity-85">
-                  Connect Claude Code, Claude Desktop, Codex, or Antigravity to your AlignEd library
-                  via MCP. Your agent can ingest notes, check your weakest FSRS-5 concepts, quiz
-                  you, and share study packs.
-                </p>
-
-                {!user ? (
-                  <div className="rounded-xl border border-current/14 p-4">
-                    <p className="text-xs opacity-80">Sign in first to generate a pairing code for your AI agent.</p>
-                    <button
-                      type="button"
-                      onClick={() => setDrawer("account")}
-                      className="mt-3 h-10 rounded-lg bg-blue-700 px-4 text-xs font-medium text-white"
-                    >
-                      Sign In to Pair Agent
-                    </button>
+              {drawer === "tutor" && (
+                <div className="flex flex-1 flex-col overflow-hidden">
+                  <div className="flex items-center justify-between border-b border-current/10 px-5 py-3 text-xs">
+                    <span className="font-medium opacity-75">Teaching style</span>
+                    <div className="alnd-trough inline-flex rounded-xl p-1 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setTutorMode("socratic")}
+                        className={`rounded-lg px-3 py-1 font-semibold transition ${
+                          tutorMode === "socratic" ? "alnd-pill-active" : "opacity-70"
+                        }`}
+                      >
+                        Socratic hints
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTutorMode("direct")}
+                        className={`rounded-lg px-3 py-1 font-semibold transition ${
+                          tutorMode === "direct" ? "alnd-pill-active" : "opacity-70"
+                        }`}
+                      >
+                        Direct explain
+                      </button>
+                    </div>
                   </div>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      disabled={pairingLoading}
-                      onClick={() => void handleIssuePairing()}
-                      className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-blue-700 text-xs font-medium text-white hover:bg-blue-800"
-                    >
-                      {pairingLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                      Generate 8-Character Pairing Code
-                    </button>
 
-                    {pairing && (
-                      <div className="space-y-3 rounded-xl border border-current/15 bg-black/[0.03] p-4 dark:bg-white/[0.04]">
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono text-[11px] uppercase tracking-wider opacity-65">
-                            One-time code (10 min)
-                          </span>
-                          <span className="font-mono text-lg font-bold tracking-widest text-blue-700 dark:text-sky-400">
-                            {pairing.code}
-                          </span>
+                  <div className="flex-1 space-y-4 overflow-y-auto p-5">
+                    {chatMessages.length === 0 && (
+                      <div className="space-y-3 text-xs">
+                        <p className="leading-relaxed opacity-80">
+                          Ask anything about <strong>{initialPack?.title}</strong>. Answers cite exact
+                          passages and inherit your folder context memory.
+                        </p>
+                        <div className="space-y-2">
+                          {[
+                            "Quiz me on the single hardest concept here without giving away the answer.",
+                            "Walk me through the intuition behind the main equation step by step.",
+                            "Give me a fresh real-world counterexample to test my understanding.",
+                          ].map((q, i) => (
+                            <button
+                              key={i}
+                              type="button"
+                              onClick={() => void handleSendTutor(q)}
+                              className="alnd-keycap-secondary block w-full rounded-xl px-3.5 py-2.5 text-left leading-snug"
+                            >
+                              {q}
+                            </button>
+                          ))}
                         </div>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await navigator.clipboard.writeText(mcpSetupPrompt);
-                            setPromptCopied(true);
-                            setTimeout(() => setPromptCopied(false), 2500);
-                          }}
-                          className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-neutral-900 text-xs font-medium text-white dark:bg-white dark:text-neutral-950"
-                        >
-                          {promptCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                          {promptCopied
-                            ? "Copied setup prompt for Claude / Codex"
-                            : "Copy 1-Paste Setup Prompt for Claude / Codex"}
-                        </button>
-                        <pre className="max-h-40 overflow-auto rounded-lg bg-[#0b0e14] p-3 font-mono text-[11px] text-neutral-300">
-                          {mcpSetupPrompt}
-                        </pre>
                       </div>
                     )}
 
-                    <div className="space-y-2 border-t border-current/10 pt-4">
-                      <p className="font-mono text-[11px] uppercase tracking-wider opacity-65">
-                        Connected Agents ({agents.length})
+                    {chatMessages.map((m, idx) => (
+                      <div
+                        key={idx}
+                        className={`rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                          m.role === "user"
+                            ? "ml-8 bg-[#E04F26] text-white shadow-[0_6px_16px_-8px_rgba(224,79,38,0.65)]"
+                            : "alnd-plate mr-4"
+                        }`}
+                      >
+                        <MathMarkdown
+                          content={m.content || "..."}
+                          onCitationClick={jumpToCitation}
+                        />
+                      </div>
+                    ))}
+                    {chatError && (
+                      <p className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-300">
+                        {chatError}
                       </p>
-                      {agents.length === 0 ? (
-                        <p className="text-xs opacity-65">No connected agents yet.</p>
-                      ) : (
-                        agents.map((a) => (
-                          <div
-                            key={a.id}
-                            className="flex items-center justify-between rounded-lg border border-current/12 px-3 py-2 text-xs"
+                    )}
+                  </div>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleSendTutor();
+                    }}
+                    className="flex gap-2 border-t border-current/10 p-4"
+                  >
+                    <input
+                      type="text"
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      placeholder="Ask a question or test your intuition..."
+                      className="h-11 min-w-0 flex-1 rounded-xl border border-current/15 bg-white/80 px-3.5 text-sm outline-none focus:border-[#E04F26] dark:bg-black/30"
+                    />
+                    <button
+                      type="submit"
+                      disabled={chatLoading}
+                      aria-label="Send message"
+                      className="alnd-keycap-primary flex h-11 w-11 items-center justify-center rounded-xl disabled:opacity-50"
+                    >
+                      {chatLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                    </button>
+                  </form>
+                </div>
+              )}
+
+              {drawer === "connect" && (
+                <div className="flex-1 space-y-5 overflow-y-auto p-5 text-sm">
+                  <p className="leading-relaxed opacity-85">
+                    Connect Claude Code, Claude Desktop, Codex, or Antigravity to your AlignEd library
+                    over MCP. Your agent can ingest notes, check your weakest FSRS-5 concepts, quiz
+                    you, and share study packs.
+                  </p>
+
+                  {!user ? (
+                    <div className="alnd-plate rounded-2xl p-4">
+                      <p className="text-xs leading-relaxed opacity-80">
+                        Sign in first to generate a pairing code for your AI agent.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setDrawer("account")}
+                        className="alnd-keycap-primary mt-3.5 h-10 rounded-xl px-4 text-xs font-semibold"
+                      >
+                        Sign in to pair agent
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={pairingLoading}
+                        onClick={() => void handleIssuePairing()}
+                        className="alnd-keycap-primary flex h-11 w-full items-center justify-center gap-2 rounded-xl text-xs font-semibold"
+                      >
+                        {pairingLoading ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Terminal className="h-4 w-4" />
+                        )}
+                        <span>Generate 8-character pairing code</span>
+                      </button>
+
+                      {pairing && (
+                        <div className="alnd-plate space-y-3 rounded-2xl p-4">
+                          <div className="flex items-center justify-between">
+                            <span className="font-mono text-xs opacity-65">One-time code (10 min)</span>
+                            <span className="font-mono text-lg font-bold tracking-widest text-[#E04F26]">
+                              {pairing.code}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await navigator.clipboard.writeText(mcpSetupPrompt);
+                              setPromptCopied(true);
+                              setTimeout(() => setPromptCopied(false), 2500);
+                            }}
+                            className="alnd-keycap-secondary flex h-10 w-full items-center justify-center gap-2 rounded-xl text-xs font-semibold"
                           >
-                            <div>
-                              <div className="font-medium">{a.agentName}</div>
-                              <div className="font-mono text-[10px] opacity-65">
-                                {a.tokenPrefix}... · {a.deviceName}
+                            {promptCopied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                            <span>
+                              {promptCopied
+                                ? "Copied setup prompt for Claude / Codex"
+                                : "Copy 1-paste setup prompt"}
+                            </span>
+                          </button>
+                          <pre className="alnd-well-dark max-h-40 overflow-auto p-3 font-mono text-[11px] text-slate-300">
+                            {mcpSetupPrompt}
+                          </pre>
+                        </div>
+                      )}
+
+                      <div className="space-y-2.5 border-t border-current/10 pt-4">
+                        <p className="font-display text-xs font-bold opacity-75">
+                          Connected agents ({agents.length})
+                        </p>
+                        {agents.length === 0 ? (
+                          <p className="text-xs opacity-65">No connected agents yet.</p>
+                        ) : (
+                          agents.map((a) => (
+                            <div
+                              key={a.id}
+                              className="alnd-plate flex items-center justify-between rounded-xl px-3.5 py-2.5 text-xs"
+                            >
+                              <div>
+                                <div className="font-semibold">{a.agentName}</div>
+                                <div className="font-mono text-[10px] opacity-65">
+                                  {a.tokenPrefix}... / {a.deviceName}
+                                </div>
                               </div>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await fetch(`/api/agent/pair?id=${encodeURIComponent(a.id)}`, {
+                                    method: "DELETE",
+                                  });
+                                  setAgents((prev) => prev.filter((x) => x.id !== a.id));
+                                }}
+                                className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-rose-600 hover:bg-rose-500/10"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Revoke
+                              </button>
                             </div>
+                          ))
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {drawer === "account" && (
+                <div className="flex-1 space-y-6 overflow-y-auto p-5 text-sm">
+                  <InAppBrowserShield />
+
+                  {user ? (
+                    <div className="alnd-plate space-y-4 rounded-2xl p-4">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="font-display font-bold">{user.name}</p>
+                          <p className="font-mono text-xs opacity-70">{user.email}</p>
+                        </div>
+                        <span className="rounded-lg bg-[#E04F26]/14 px-2.5 py-1 font-mono text-[11px] font-semibold text-[#E04F26]">
+                          {user.tier}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5 font-mono text-xs">
+                        <div className="rounded-xl border border-current/10 bg-black/[0.025] p-3 dark:bg-black/25">
+                          <div className="text-[10px] opacity-65">Free packs used</div>
+                          <div className="mt-1 font-semibold tabular-nums">
+                            {user.packsGenerated} / {user.tier === "vip" ? "∞" : "3"}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-current/10 bg-black/[0.025] p-3 dark:bg-black/25">
+                          <div className="text-[10px] opacity-65">Tutor / grade turns</div>
+                          <div className="mt-1 font-semibold tabular-nums">
+                            {user.tutorTurnsUsed} / {user.tier === "vip" ? "∞" : "30"}
+                          </div>
+                        </div>
+                      </div>
+
+                      {user.tier !== "vip" && (
+                        <div className="space-y-2 border-t border-current/10 pt-3">
+                          <label className="block text-xs font-medium opacity-75">VIP pass code</label>
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={vipCode}
+                              onChange={(e) => setVipCode(e.target.value)}
+                              placeholder="Enter VIP pass code..."
+                              className="h-10 min-w-0 flex-1 rounded-xl border border-current/15 bg-transparent px-3 text-xs outline-none focus:border-[#E04F26]"
+                            />
                             <button
                               type="button"
-                              onClick={async () => {
-                                await fetch(`/api/agent/pair?id=${encodeURIComponent(a.id)}`, {
-                                  method: "DELETE",
-                                });
-                                setAgents((prev) => prev.filter((x) => x.id !== a.id));
-                              }}
-                              className="inline-flex h-8 items-center gap-1 rounded px-2 text-rose-600 hover:bg-rose-500/10"
+                              onClick={() => void handleActivateVip()}
+                              className="alnd-keycap-secondary h-10 rounded-xl px-3.5 text-xs font-semibold"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              Revoke
+                              Apply
                             </button>
                           </div>
-                        ))
+                          {vipMsg && <p className="text-xs font-medium text-[#E04F26]">{vipMsg}</p>}
+                        </div>
                       )}
+
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await fetch("/api/auth/session", { method: "DELETE" });
+                          setUser(null);
+                          router.refresh();
+                        }}
+                        className="inline-flex h-9 items-center gap-1.5 text-xs font-medium text-rose-600 hover:underline"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        Sign out
+                      </button>
                     </div>
-                  </>
-                )}
-              </div>
-            )}
+                  ) : (
+                    <div className="alnd-plate space-y-4 rounded-2xl p-4">
+                      <a
+                        href={`/api/auth/google?returnTo=${encodeURIComponent(
+                          initialPack ? `/pack/${initialPack.slug}` : "/studio",
+                        )}`}
+                        className="alnd-keycap-primary flex h-11 w-full items-center justify-center gap-2 rounded-xl text-xs font-semibold"
+                      >
+                        Continue with Google
+                      </a>
 
-            {drawer === "account" && (
-              <div className="flex-1 space-y-6 overflow-y-auto p-5 text-sm">
-                <InAppBrowserShield />
-
-                {user ? (
-                  <div className="space-y-4 rounded-xl border border-current/14 p-4">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="font-semibold">{user.name}</p>
-                        <p className="font-mono text-xs opacity-70">{user.email}</p>
+                      <div className="flex items-center gap-3 text-xs opacity-50">
+                        <span className="h-px flex-1 bg-current" />
+                        <span>or email</span>
+                        <span className="h-px flex-1 bg-current" />
                       </div>
-                      <span className="rounded border border-blue-600/35 bg-blue-600/10 px-2 py-0.5 font-mono text-[11px] uppercase text-blue-700 dark:text-sky-300">
-                        {user.tier}
-                      </span>
-                    </div>
 
-                    <div className="grid grid-cols-2 gap-2 font-mono text-xs">
-                      <div className="rounded-lg border border-current/10 p-2.5">
-                        <div className="text-[10px] uppercase opacity-65">Free Packs Used</div>
-                        <div className="mt-0.5 font-semibold tabular-nums">
-                          {user.packsGenerated} / {user.tier === "vip" ? "∞" : "3"}
-                        </div>
-                      </div>
-                      <div className="rounded-lg border border-current/10 p-2.5">
-                        <div className="text-[10px] uppercase opacity-65">Tutor / Grade Turns</div>
-                        <div className="mt-0.5 font-semibold tabular-nums">
-                          {user.tutorTurnsUsed} / {user.tier === "vip" ? "∞" : "30"}
-                        </div>
-                      </div>
-                    </div>
-
-                    {user.tier !== "vip" && (
-                      <div className="space-y-2 border-t border-current/10 pt-3">
-                        <label className="block font-mono text-[11px] uppercase opacity-65">
-                          VIP Pass Code
-                        </label>
-                        <div className="flex gap-2">
-                          <input
-                            type="text"
-                            value={vipCode}
-                            onChange={(e) => setVipCode(e.target.value)}
-                            placeholder="Enter VIP pass code..."
-                            className="h-9 min-w-0 flex-1 rounded-lg border border-current/15 bg-transparent px-3 text-xs outline-none"
-                          />
+                      <form onSubmit={(e) => void handleEmailAuth(e)} className="space-y-3">
+                        <div className="alnd-trough grid grid-cols-2 gap-1 rounded-xl p-1 text-xs">
                           <button
                             type="button"
-                            onClick={() => void handleActivateVip()}
-                            className="h-9 rounded-lg bg-neutral-900 px-3 text-xs font-medium text-white dark:bg-white dark:text-neutral-950"
+                            onClick={() => setAuthMode("signin")}
+                            className={`h-8 rounded-lg font-semibold transition ${
+                              authMode === "signin" ? "alnd-pill-active" : "opacity-65"
+                            }`}
                           >
-                            Apply
+                            Sign in
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAuthMode("signup")}
+                            className={`h-8 rounded-lg font-semibold transition ${
+                              authMode === "signup" ? "alnd-pill-active" : "opacity-65"
+                            }`}
+                          >
+                            Create account
                           </button>
                         </div>
-                        {vipMsg && <p className="text-xs text-blue-700 dark:text-sky-400">{vipMsg}</p>}
-                      </div>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await fetch("/api/auth/session", { method: "DELETE" });
-                        setUser(null);
-                        router.refresh();
-                      }}
-                      className="inline-flex h-9 items-center gap-1.5 text-xs text-rose-600 hover:underline"
-                    >
-                      <LogOut className="h-3.5 w-3.5" />
-                      Sign Out
-                    </button>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    <a
-                      href={`/api/auth/google?returnTo=${encodeURIComponent(
-                        initialPack ? `/pack/${initialPack.slug}` : "/studio",
-                      )}`}
-                      className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-neutral-900 text-xs font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-950"
-                    >
-                      Continue with Google (Any Account)
-                    </a>
-
-                    <div className="flex items-center gap-3 text-xs opacity-50">
-                      <span className="h-px flex-1 bg-current" />
-                      <span>or email</span>
-                      <span className="h-px flex-1 bg-current" />
-                    </div>
-
-                    <form onSubmit={(e) => void handleEmailAuth(e)} className="space-y-3">
-                      <div className="flex gap-2 font-mono text-xs">
-                        <button
-                          type="button"
-                          onClick={() => setAuthMode("signin")}
-                          className={`flex-1 rounded-md border py-1.5 ${
-                            authMode === "signin" ? "border-blue-600 font-semibold" : "border-current/12 opacity-65"
-                          }`}
-                        >
-                          Sign In
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setAuthMode("signup")}
-                          className={`flex-1 rounded-md border py-1.5 ${
-                            authMode === "signup" ? "border-blue-600 font-semibold" : "border-current/12 opacity-65"
-                          }`}
-                        >
-                          Create Account
-                        </button>
-                      </div>
-                      {authMode === "signup" && (
+                        {authMode === "signup" && (
+                          <input
+                            type="text"
+                            required
+                            value={nameInput}
+                            onChange={(e) => setNameInput(e.target.value)}
+                            placeholder="Your name"
+                            className="h-10 w-full rounded-xl border border-current/15 bg-transparent px-3 text-sm outline-none focus:border-[#E04F26]"
+                          />
+                        )}
                         <input
-                          type="text"
+                          type="email"
                           required
-                          value={nameInput}
-                          onChange={(e) => setNameInput(e.target.value)}
-                          placeholder="Your name"
-                          className="h-10 w-full rounded-lg border border-current/15 bg-transparent px-3 text-sm outline-none"
+                          value={emailInput}
+                          onChange={(e) => setEmailInput(e.target.value)}
+                          placeholder="you@university.edu or gmail.com"
+                          className="h-10 w-full rounded-xl border border-current/15 bg-transparent px-3 text-sm outline-none focus:border-[#E04F26]"
                         />
-                      )}
-                      <input
-                        type="email"
-                        required
-                        value={emailInput}
-                        onChange={(e) => setEmailInput(e.target.value)}
-                        placeholder="you@university.edu or gmail.com"
-                        className="h-10 w-full rounded-lg border border-current/15 bg-transparent px-3 text-sm outline-none"
-                      />
-                      <input
-                        type="password"
-                        required
-                        minLength={8}
-                        value={passwordInput}
-                        onChange={(e) => setPasswordInput(e.target.value)}
-                        placeholder="Password (8+ characters)"
-                        className="h-10 w-full rounded-lg border border-current/15 bg-transparent px-3 text-sm outline-none"
-                      />
-                      {authError && <p className="text-xs text-rose-600">{authError}</p>}
-                      <button
-                        type="submit"
-                        disabled={authBusy}
-                        className="h-10 w-full rounded-lg bg-blue-700 text-xs font-medium text-white hover:bg-blue-800"
-                      >
-                        {authBusy ? "Working..." : authMode === "signup" ? "Create Free Account" : "Sign In"}
-                      </button>
-                    </form>
-                  </div>
-                )}
-
-                {/* Browser-Only BYOK Panel */}
-                <div className="space-y-3 border-t border-current/12 pt-5">
-                  <div className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider">
-                    <KeyRound className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                    Browser-Only API Key (BYOK)
-                  </div>
-                  <p className="text-xs leading-relaxed opacity-75">
-                    Stored strictly in your browser&apos;s localStorage and sent per request over HTTPS.
-                    Never saved to AlignEd&apos;s database. Unlocks unlimited generations and tutor turns.
-                  </p>
-                  <select
-                    value={byokProvider}
-                    onChange={(e) => setByokProvider(e.target.value as ByokProvider)}
-                    className="h-10 w-full rounded-lg border border-current/15 bg-white px-3 text-xs text-[#111318] outline-none dark:bg-[#111622] dark:text-[#f5f5f4]"
-                  >
-                    <option value="google">Google Gemini (gemini-3.5-flash-lite)</option>
-                    <option value="openai">OpenAI (gpt-4.1-mini)</option>
-                    <option value="anthropic">Anthropic (claude-sonnet-4-5)</option>
-                  </select>
-                  <input
-                    type="password"
-                    value={byokKey}
-                    onChange={(e) => {
-                      setByokKey(e.target.value);
-                      setByokMsg(null);
-                    }}
-                    placeholder="Paste your API key..."
-                    className="h-10 w-full rounded-lg border border-current/15 bg-transparent px-3 font-mono text-xs outline-none"
-                  />
-                  {byokMsg && (
-                    <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                      {byokMsg}
-                    </p>
+                        <input
+                          type="password"
+                          required
+                          minLength={8}
+                          value={passwordInput}
+                          onChange={(e) => setPasswordInput(e.target.value)}
+                          placeholder="Password (8+ characters)"
+                          className="h-10 w-full rounded-xl border border-current/15 bg-transparent px-3 text-sm outline-none focus:border-[#E04F26]"
+                        />
+                        {authError && <p className="text-xs text-rose-600">{authError}</p>}
+                        <button
+                          type="submit"
+                          disabled={authBusy}
+                          className="alnd-keycap-secondary h-10 w-full rounded-xl text-xs font-semibold"
+                        >
+                          {authBusy ? "Working..." : authMode === "signup" ? "Create free account" : "Sign in"}
+                        </button>
+                      </form>
+                    </div>
                   )}
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (byokKey.trim().length >= 16) {
-                          saveByok({ provider: byokProvider, apiKey: byokKey.trim() });
-                          setByokActive(true);
-                          setByokMsg("API key saved locally in this browser only.");
-                        } else {
-                          setByokMsg("Enter a valid API key (16+ characters).");
-                        }
-                      }}
-                      className="h-10 flex-1 rounded-lg bg-emerald-700 text-xs font-medium text-white hover:bg-emerald-800"
+
+                  {/* Browser-Only BYOK Panel */}
+                  <div className="alnd-plate space-y-3 rounded-2xl p-4">
+                    <div className="flex items-center gap-2 font-display text-xs font-bold">
+                      <KeyRound className="h-4 w-4 text-[#0D8A6A] dark:text-emerald-400" />
+                      <span>Browser-only API key (BYOK)</span>
+                    </div>
+                    <p className="text-xs leading-relaxed opacity-75">
+                      Stored strictly in your browser&apos;s localStorage and sent per request over HTTPS.
+                      Never saved to AlignEd&apos;s database. Unlocks unlimited generations and tutor turns.
+                    </p>
+                    <select
+                      value={byokProvider}
+                      onChange={(e) => setByokProvider(e.target.value as ByokProvider)}
+                      className="h-10 w-full rounded-xl border border-current/15 bg-white px-3 text-xs text-[#0E131B] outline-none dark:bg-[#131A26] dark:text-[#F1F5F9]"
                     >
-                      Save Key Locally
-                    </button>
-                    {byokActive && (
+                      <option value="google">Google Gemini (gemini-3.5-flash-lite)</option>
+                      <option value="openai">OpenAI (gpt-4.1-mini)</option>
+                      <option value="anthropic">Anthropic (claude-sonnet-4-5)</option>
+                    </select>
+                    <input
+                      type="password"
+                      value={byokKey}
+                      onChange={(e) => {
+                        setByokKey(e.target.value);
+                        setByokMsg(null);
+                      }}
+                      placeholder="Paste your API key..."
+                      className="h-10 w-full rounded-xl border border-current/15 bg-transparent px-3 font-mono text-xs outline-none focus:border-[#E04F26]"
+                    />
+                    {byokMsg && (
+                      <p className="text-xs font-medium text-[#0D8A6A] dark:text-emerald-400">
+                        {byokMsg}
+                      </p>
+                    )}
+                    <div className="flex gap-2">
                       <button
                         type="button"
                         onClick={() => {
-                          saveByok(null);
-                          setByokKey("");
-                          setByokActive(false);
-                          setByokMsg("Local API key cleared.");
+                          if (byokKey.trim().length >= 16) {
+                            saveByok({ provider: byokProvider, apiKey: byokKey.trim() });
+                            setByokActive(true);
+                            setByokMsg("API key saved locally in this browser only.");
+                          } else {
+                            setByokMsg("Enter a valid API key (16+ characters).");
+                          }
                         }}
-                        className="h-10 rounded-lg border border-current/15 px-3 text-xs"
+                        className="alnd-keycap-primary h-10 flex-1 rounded-xl text-xs font-semibold"
                       >
-                        Clear
+                        Save key locally
                       </button>
-                    )}
+                      {byokActive && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            saveByok(null);
+                            setByokKey("");
+                            setByokActive(false);
+                            setByokMsg("Local API key cleared.");
+                          }}
+                          className="alnd-keycap-secondary h-10 rounded-xl px-3.5 text-xs font-semibold"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
-          </aside>
+              )}
+            </aside>
           </>
         )}
       </div>
 
-      {/* New Study Pack Composer Modal (5s Paste | Browser PDF + Vision Figures | URL) */}
+      {/* One-Screen-at-a-Time Study Pack Composer Wizard */}
       {composeOpen && (
         <div
           role="dialog"
@@ -1571,184 +1634,226 @@ export function StudioShell({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-2xl rounded-2xl border border-current/15 p-6 shadow-2xl ${surfaceCls}`}
+            className="alnd-chassis w-full max-w-xl"
           >
-            <div className="flex items-center justify-between border-b border-current/10 pb-3.5">
-              <div>
-                <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-blue-700 dark:text-sky-400">
-                  Create Grounded Study Pack
-                </p>
-                <h2 className="text-lg font-semibold tracking-tight">
-                  Paste a reading in 5 seconds or drop a full PDF
-                </h2>
-              </div>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => setComposeOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-black/5 dark:hover:bg-white/5"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={(e) => void handleGeneratePack(e)} className="mt-4 space-y-4">
-              <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-current/12 p-1 font-mono text-xs">
-                {(
-                  [
-                    { id: "paste" as const, label: "Paste Text", icon: FileText },
-                    { id: "pdf" as const, label: "Upload PDF", icon: Upload },
-                    { id: "url" as const, label: "Import URL", icon: Link2 },
-                  ] as const
-                ).map((m) => {
-                  const Icon = m.icon;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setComposeKind(m.id)}
-                      className={`flex h-9 items-center justify-center gap-1.5 rounded-md transition ${
-                        composeKind === m.id
-                          ? "bg-blue-700 font-semibold text-white"
-                          : "opacity-75 hover:opacity-100"
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                      {m.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className={folders.length > 0 ? "grid gap-3 sm:grid-cols-2" : "block"}>
-                <div>
-                  <label className="mb-1 block font-mono text-[11px] uppercase opacity-65">Title</label>
-                  <input
-                    type="text"
-                    required={composeKind !== "pdf"}
-                    value={composeTitle}
-                    onChange={(e) => setComposeTitle(e.target.value)}
-                    placeholder="e.g. Week 4: Oligopoly & Cournot Competition"
-                    className="h-10 w-full rounded-lg border border-current/15 bg-transparent px-3 text-sm outline-none focus:border-blue-600"
-                  />
-                </div>
-                {folders.length > 0 && (
-                  <div>
-                    <label className="mb-1 block font-mono text-[11px] uppercase opacity-65">
-                      Course Folder (inherits context)
-                    </label>
-                    <select
-                      value={composeFolderId}
-                      onChange={(e) => setComposeFolderId(e.target.value)}
-                      className="h-10 w-full rounded-lg border border-current/15 bg-white px-3 text-sm text-[#111318] outline-none dark:bg-[#111622] dark:text-[#f5f5f4]"
-                    >
-                      <option value="">No folder</option>
-                      {folders.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
-
-              {composeKind === "paste" && (
-                <div>
-                  <label className="mb-1 block font-mono text-[11px] uppercase opacity-65">
-                    Reading, Lecture Notes, or Confusing Passage
-                  </label>
-                  <textarea
-                    rows={7}
-                    required
-                    value={composeText}
-                    onChange={(e) => setComposeText(e.target.value)}
-                    placeholder="Paste paragraphs, derivations, or lecture notes here..."
-                    className="w-full rounded-lg border border-current/15 bg-transparent p-3 text-sm outline-none focus:border-blue-600"
-                  />
-                </div>
-              )}
-
-              {composeKind === "pdf" && (
-                <div className="space-y-3 rounded-xl border border-dashed border-current/25 p-5">
-                  <input
-                    type="file"
-                    accept="application/pdf"
-                    onChange={(e) => setComposePdf(e.target.files?.[0] ?? null)}
-                    className="block w-full text-xs"
-                  />
-                  <p className="text-xs opacity-70">
-                    Parsed locally in your browser with pdfjs-dist so even large 40MB textbooks work
-                    smoothly with zero upload timeouts.
-                  </p>
-                  <label className="flex items-center gap-2 text-xs">
-                    <input
-                      type="checkbox"
-                      checked={extractFigures}
-                      onChange={(e) => setExtractFigures(e.target.checked)}
-                      className="h-4 w-4 accent-blue-700"
-                    />
-                    Auto-detect and crop diagrams / charts with Gemini Vision
-                  </label>
-                </div>
-              )}
-
-              {composeKind === "url" && (
-                <div>
-                  <label className="mb-1 block font-mono text-[11px] uppercase opacity-65">
-                    Public Article or Course Notes URL
-                  </label>
-                  <input
-                    type="url"
-                    required
-                    value={composeUrl}
-                    onChange={(e) => setComposeUrl(e.target.value)}
-                    placeholder="https://..."
-                    className="h-10 w-full rounded-lg border border-current/15 bg-transparent px-3 text-sm outline-none focus:border-blue-600"
-                  />
-                </div>
-              )}
-
-              {genProgress && (
-                <div className="flex items-center gap-2.5 rounded-lg border border-blue-600/30 bg-blue-600/10 px-3.5 py-2.5 font-mono text-xs text-blue-800 dark:text-sky-300">
-                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-                  <span>{genProgress}</span>
-                </div>
-              )}
-
-              {genError && (
-                <p className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-300">
-                  {genError}
-                </p>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                {!user && !byokActive ? (
-                  <p className="font-mono text-[11px] opacity-65">
-                    Free account includes 3 custom packs (sign in on submit or use BYOK).
-                  </p>
-                ) : (
-                  <span />
-                )}
+            <div className={`rounded-[13px] p-5 sm:p-6 ${dark ? "bg-[#111722] text-[#F1F5F9]" : "bg-white text-[#0E131B]"}`}>
+              {/* Wizard Header */}
+              <div className="flex items-center justify-between gap-3 border-b border-current/10 pb-4">
                 <div className="flex items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setComposeOpen(false)}
-                    className="h-10 rounded-lg border border-current/15 px-4 text-xs font-medium"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={generating}
-                    className="inline-flex h-10 items-center gap-2 rounded-lg bg-blue-700 px-5 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-60"
-                  >
-                    {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                    {generating ? "Generating Pack..." : "Build Study Pack"}
-                  </button>
+                  {composeStep === 2 && !generating && (
+                    <button
+                      type="button"
+                      aria-label="Back to source options"
+                      onClick={() => {
+                        setComposeStep(1);
+                        setGenError(null);
+                      }}
+                      className="alnd-keycap-secondary flex h-9 w-9 items-center justify-center rounded-xl"
+                    >
+                      <ArrowLeft className="h-4 w-4" />
+                    </button>
+                  )}
+                  <div>
+                    <h2 className="font-display text-lg font-bold">
+                      {composeStep === 1
+                        ? "What are you studying from?"
+                        : composeKind === "paste"
+                          ? "Paste your notes or passage"
+                          : composeKind === "pdf"
+                            ? "Drop a textbook or lecture PDF"
+                            : "Import a public course URL"}
+                    </h2>
+                    <p className="font-mono text-[11px] opacity-60">Step {composeStep} of 2</p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  aria-label="Close modal"
+                  onClick={() => setComposeOpen(false)}
+                  className="alnd-keycap-secondary flex h-9 w-9 items-center justify-center rounded-xl"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-            </form>
+
+              {/* Step 1: Single Clean Source Choice */}
+              {composeStep === 1 && (
+                <div className="mt-5 space-y-3">
+                  {(
+                    [
+                      {
+                        id: "paste" as const,
+                        title: "Paste notes or a confusing paragraph",
+                        desc: "Fastest path (5 seconds). Paste derivations, lecture transcripts, or problem setups.",
+                        icon: FileText,
+                      },
+                      {
+                        id: "pdf" as const,
+                        title: "Upload a textbook chapter or slides PDF",
+                        desc: "Parsed locally in your browser so 40MB PDFs extract smoothly with diagram crops.",
+                        icon: Upload,
+                      },
+                      {
+                        id: "url" as const,
+                        title: "Import a public article or course notes URL",
+                        desc: "Fetch public readings directly into a cited study guide, live lab, and review deck.",
+                        icon: Link2,
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const Icon = opt.icon;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setComposeKind(opt.id);
+                          setComposeStep(2);
+                        }}
+                        className="alnd-keycap-secondary flex w-full items-center gap-3.5 rounded-2xl p-4 text-left"
+                      >
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E04F26]/12 text-[#E04F26]">
+                          <Icon className="h-5 w-5" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="font-display block text-sm font-bold">{opt.title}</span>
+                          <span className="mt-0.5 block text-xs leading-relaxed opacity-75">
+                            {opt.desc}
+                          </span>
+                        </span>
+                        <ChevronRight className="h-4 w-4 shrink-0 opacity-50" />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Step 2: Focused Single-Source Input */}
+              {composeStep === 2 && (
+                <form onSubmit={(e) => void handleGeneratePack(e)} className="mt-5 space-y-4">
+                  <div className={folders.length > 0 ? "grid gap-3 sm:grid-cols-2" : "block"}>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold opacity-80">Title</label>
+                      <input
+                        type="text"
+                        required={composeKind !== "pdf"}
+                        value={composeTitle}
+                        onChange={(e) => setComposeTitle(e.target.value)}
+                        placeholder="e.g. Week 4: Oligopoly & Cournot"
+                        className="h-10 w-full rounded-xl border border-current/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#E04F26]"
+                      />
+                    </div>
+                    {folders.length > 0 && (
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold opacity-80">
+                          Course folder
+                        </label>
+                        <select
+                          value={composeFolderId}
+                          onChange={(e) => setComposeFolderId(e.target.value)}
+                          className="h-10 w-full rounded-xl border border-current/15 bg-white px-3 text-sm text-[#0E131B] outline-none dark:bg-[#131A26] dark:text-[#F1F5F9]"
+                        >
+                          <option value="">No folder</option>
+                          {folders.map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  {composeKind === "paste" && (
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold opacity-80">
+                        Reading or lecture notes
+                      </label>
+                      <textarea
+                        rows={7}
+                        required
+                        value={composeText}
+                        onChange={(e) => setComposeText(e.target.value)}
+                        placeholder="Paste paragraphs, derivations, or lecture notes here..."
+                        className="w-full rounded-xl border border-current/15 bg-black/[0.02] p-3.5 text-sm shadow-[inset_0_1.5px_3px_rgba(0,0,0,0.06)] outline-none focus:border-[#E04F26] dark:bg-black/25"
+                      />
+                    </div>
+                  )}
+
+                  {composeKind === "pdf" && (
+                    <div className="space-y-3 rounded-2xl border-2 border-dashed border-current/20 bg-black/[0.02] p-5 dark:bg-black/25">
+                      <input
+                        type="file"
+                        accept="application/pdf"
+                        onChange={(e) => setComposePdf(e.target.files?.[0] ?? null)}
+                        className="block w-full text-xs"
+                      />
+                      <p className="text-xs leading-relaxed opacity-70">
+                        Extracted right inside your browser so large textbooks stay fast with zero upload timeouts.
+                      </p>
+                      <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
+                        <input
+                          type="checkbox"
+                          checked={extractFigures}
+                          onChange={(e) => setExtractFigures(e.target.checked)}
+                          className="h-4 w-4 accent-[#E04F26]"
+                        />
+                        Auto-crop textbook diagrams and charts
+                      </label>
+                    </div>
+                  )}
+
+                  {composeKind === "url" && (
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold opacity-80">
+                        Public article or course notes URL
+                      </label>
+                      <input
+                        type="url"
+                        required
+                        value={composeUrl}
+                        onChange={(e) => setComposeUrl(e.target.value)}
+                        placeholder="https://..."
+                        className="h-11 w-full rounded-xl border border-current/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#E04F26]"
+                      />
+                    </div>
+                  )}
+
+                  {genProgress && (
+                    <div className="flex items-center gap-2.5 rounded-xl border border-[#E04F26]/30 bg-[#E04F26]/10 px-3.5 py-2.5 font-mono text-xs text-[#E04F26]">
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                      <span>{genProgress}</span>
+                    </div>
+                  )}
+
+                  {genError && (
+                    <p className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-600 dark:text-rose-300">
+                      {genError}
+                    </p>
+                  )}
+
+                  <div className="flex items-center justify-between gap-3 border-t border-current/10 pt-4">
+                    <span className="font-mono text-[11px] opacity-65">
+                      {byokActive
+                        ? "Using local browser API key"
+                        : user
+                          ? user.tier === "vip"
+                            ? "VIP unlimited active"
+                            : `Free tier (${user.packsGenerated}/3 packs)`
+                          : "Sign in or BYOK required"}
+                    </span>
+                    <button
+                      type="submit"
+                      disabled={generating}
+                      className="alnd-keycap-primary inline-flex h-11 items-center gap-2 rounded-xl px-5 text-xs font-semibold disabled:opacity-60"
+                    >
+                      {generating && <Loader2 className="h-4 w-4 animate-spin" />}
+                      <span>{generating ? "Building pack..." : "Generate study pack"}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           </div>
         </div>
       )}

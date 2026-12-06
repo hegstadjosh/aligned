@@ -1,26 +1,46 @@
 import type { Metadata } from "next";
-import { GeistSans } from "geist/font/sans";
-import { JetBrains_Mono } from "next/font/google";
+import { JetBrains_Mono, Plus_Jakarta_Sans, Space_Grotesk } from "next/font/google";
 import "./globals.css";
+
+const spaceGrotesk = Space_Grotesk({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  variable: "--font-display",
+  display: "swap",
+});
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-sans",
+  display: "swap",
+});
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
+  weight: ["400", "500", "600"],
   variable: "--font-jetbrains-mono",
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "AlignEd | Interactive Quantitative Study Studio",
+  title: "AlignEd: Turn Course Readings Into Live Math Labs & Spaced Recall",
   description:
-    "Turn dense readings, syllabi, and papers into source-cited study guides, interactive 60fps quantitative labs, Lead-and-Reveal problem sets, FSRS-5 mastery decks, and an MCP workspace for your AI.",
+    "Drop a textbook PDF or paste lecture notes. AlignEd builds cited study guides, 60fps interactive models you can drag, step-by-step worked problems, and FSRS-5 review decks synced to your AI.",
   metadataBase: new URL("https://www.alnd.ai"),
   openGraph: {
-    title: "AlignEd | Interactive Quantitative Study Studio",
+    title: "AlignEd: Turn Course Readings Into Live Math Labs & Spaced Recall",
     description:
-      "Explore interactive microeconomics, game theory, and ML labs with zero login, or turn your own readings into grounded study systems.",
+      "Drag live economics, game theory, and ML optimization models with zero login, or turn your own readings into cited study systems.",
     url: "https://www.alnd.ai",
     siteName: "AlignEd",
     type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "AlignEd: Turn Course Readings Into Live Math Labs & Spaced Recall",
+    description:
+      "Drag live economics, game theory, and ML optimization models with zero login, or turn your own readings into cited study systems.",
   },
 };
 
@@ -30,7 +50,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${GeistSans.variable} ${jetbrainsMono.variable}`}>
+    <html
+      lang="en"
+      className={`${spaceGrotesk.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
+    >
       <body className="min-h-screen font-sans antialiased">{children}</body>
     </html>
   );

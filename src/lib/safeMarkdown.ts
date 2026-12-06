@@ -75,20 +75,23 @@ function processInlineTokens(
   // 6. Cloze blank indicator {{blank}} -> styled inline blank pill
   work = work.replace(/\{\{blank\}\}/g, () =>
     stash(
-      `<span class="inline-block rounded border-b-2 border-blue-600 bg-blue-600/10 px-3 py-0.5 font-mono text-xs text-blue-700 dark:border-sky-400 dark:text-sky-300">______</span>`,
+      `<span class="inline-block rounded border-b-2 border-[#E04F26] bg-[#E04F26]/10 px-3 py-0.5 font-mono text-xs text-[#E04F26]">______</span>`,
     ),
   );
 
-  // 7. Citations [cite:0] -> clickable chip button (block) or span badge (inline inside buttons)
+  // 7. Keep sentence punctuation before citations so "[§2] ." never detaches awkwardly
+  work = work.replace(/\s+\[cite:(\d+)\]([.,;?!])/g, "$2 [cite:$1]");
+
+  // Citations [cite:0] -> clickable chip button (block) or span badge (inline inside buttons)
   work = work.replace(/\[cite:(\d+)\]/g, (_m, n: string) => {
     const num = Number(n);
     if (options.interactiveCitations) {
       return stash(
-        `<button type="button" data-cite-index="${num}" class="aligned-cite-chip inline-flex items-center rounded border border-current/20 px-1.5 py-0.5 align-baseline font-mono text-[11px] font-medium leading-none opacity-80 transition hover:opacity-100">[§${num + 1}]</button>`,
+        `<button type="button" data-cite-index="${num}" class="aligned-cite-chip ml-0.5 inline-flex items-center rounded border border-current/20 px-1.5 py-0.5 align-baseline font-mono text-[11px] font-medium leading-none opacity-80 transition hover:opacity-100">[§${num + 1}]</button>`,
       );
     }
     return stash(
-      `<span class="inline-flex items-center rounded border border-current/20 px-1.5 py-0.5 align-baseline font-mono text-[11px] font-medium leading-none opacity-80">[§${num + 1}]</span>`,
+      `<span class="ml-0.5 inline-flex items-center rounded border border-current/20 px-1.5 py-0.5 align-baseline font-mono text-[11px] font-medium leading-none opacity-80">[§${num + 1}]</span>`,
     );
   });
 

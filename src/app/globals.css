@@ -4,23 +4,35 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg-canvas: #faf9f6;
-  --bg-stone: #f2efe9;
-  --bg-elevated: #ffffff;
-  --ink-primary: #111318;
-  --ink-secondary: #57534e;
-  --hairline: rgba(17, 19, 24, 0.1);
-  --accent-primary: #1e40af;
+  --bg-canvas: #f3f5f8;
+  --bg-band: #e7ecf2;
+  --bg-rail: #eaeff5;
+  --bg-card: #ffffff;
+  --ink-primary: #0e131b;
+  --ink-secondary: #4a5565;
+  --ink-muted: #667385;
+  --hairline: rgba(14, 19, 27, 0.11);
+  --accent-signal: #e04f26;
+  --accent-signal-hover: #cc411a;
+  --accent-signal-lip: #992f10;
+  --accent-caliper: #0d8a6a;
+  --accent-cobalt: #2563eb;
 }
 
 .dark {
-  --bg-canvas: #0b0e14;
-  --bg-stone: #111622;
-  --bg-elevated: #151b28;
-  --ink-primary: #f5f5f4;
-  --ink-secondary: #a1a1aa;
+  --bg-canvas: #0b0f15;
+  --bg-band: #101620;
+  --bg-rail: #080b10;
+  --bg-card: #131a26;
+  --ink-primary: #f1f5f9;
+  --ink-secondary: #94a3b8;
+  --ink-muted: #64748b;
   --hairline: rgba(255, 255, 255, 0.1);
-  --accent-primary: #38bdf8;
+  --accent-signal: #f05d30;
+  --accent-signal-hover: #dc4c20;
+  --accent-signal-lip: #8c2a0d;
+  --accent-caliper: #2dd4a0;
+  --accent-cobalt: #38bdf8;
 }
 
 @layer base {
@@ -28,14 +40,335 @@
   body {
     background-color: var(--bg-canvas);
     color: var(--ink-primary);
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
     overflow-x: clip;
   }
+
+  /* Keep English UI prose upright while leaving KaTeX math variables untouched */
+  :where(p, h1, h2, h3, h4, li, blockquote, cite) > :where(em, i) {
+    font-style: normal;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display), var(--font-sans), sans-serif;
+  letter-spacing: -0.032em;
+}
+
+.font-sans {
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
 }
 
 .font-mono {
   font-family: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Plane 0: Architectural Drafting Vellum & Coordinate Micro-Grid */
+.alnd-grid-canvas {
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(900px 520px at 78% 12%, rgba(224, 79, 38, 0.06), transparent 62%),
+    radial-gradient(720px 440px at 14% 0%, rgba(255, 255, 255, 0.85), transparent 65%),
+    linear-gradient(to right, rgba(14, 19, 27, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(14, 19, 27, 0.045) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    100% 100%,
+    28px 28px,
+    28px 28px;
+}
+
+.dark .alnd-grid-canvas,
+.alnd-grid-dark {
+  background-color: #0b0f15;
+  background-image:
+    radial-gradient(840px 460px at 80% 16%, rgba(56, 189, 248, 0.09), transparent 62%),
+    radial-gradient(620px 380px at 18% 85%, rgba(224, 79, 38, 0.08), transparent 65%),
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    100% 100%,
+    28px 28px,
+    28px 28px;
+}
+
+/* Tactile Paper Grain Overlay (zero layout cost) */
+.alnd-grain {
+  position: relative;
+}
+.alnd-grain::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  opacity: 0.028;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Plane +1: Outer Brushed Aluminum / Anodized Hardware Bezel Chassis */
+.alnd-chassis {
+  padding: 6px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #e5ebf2 0%, #cfd8e4 100%);
+  border: 1px solid rgba(14, 19, 27, 0.13);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -1px 0 rgba(14, 19, 27, 0.08),
+    0 3px 8px rgba(13, 18, 25, 0.08),
+    0 26px 54px -20px rgba(13, 18, 25, 0.24);
+}
+
+.dark .alnd-chassis {
+  background: linear-gradient(180deg, #243044 0%, #131a26 100%);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.5),
+    0 4px 12px rgba(0, 0, 0, 0.35),
+    0 30px 60px -22px rgba(0, 0, 0, 0.72);
+}
+
+/* Plane -1: Recessed Oscilloscope Optical Glass Well */
+.alnd-well-dark {
+  border-radius: 13px;
+  background: radial-gradient(115% 85% at 50% 0%, #151f2f 0%, #0b0f16 74%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 2px 12px rgba(0, 0, 0, 0.68),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+  color: #f1f5f9;
+}
+
+.alnd-readout-cell {
+  background: linear-gradient(180deg, #0d131e 0%, #111927 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1.5px 5px rgba(0, 0, 0, 0.62),
+    0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+/* Plane -1 -> +1: Recessed Segmented Trough + Floating Active Pill */
+.alnd-trough {
+  background: rgba(14, 19, 27, 0.068);
+  border: 1px solid rgba(14, 19, 27, 0.08);
+  box-shadow:
+    inset 0 1.5px 3px rgba(14, 19, 27, 0.12),
+    0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+.dark .alnd-trough {
+  background: rgba(0, 0, 0, 0.42);
+  border-color: rgba(255, 255, 255, 0.07);
+  box-shadow:
+    inset 0 1.5px 4px rgba(0, 0, 0, 0.65),
+    0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.alnd-pill-active {
+  background: linear-gradient(180deg, #ffffff 0%, #f5f7fa 100%);
+  color: #0e131b;
+  border: 1px solid rgba(14, 19, 27, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 2px 6px rgba(13, 18, 25, 0.12),
+    0 1px 2px rgba(13, 18, 25, 0.08);
+}
+
+.dark .alnd-pill-active {
+  background: linear-gradient(180deg, #243044 0%, #1a2333 100%);
+  color: #f8fafc;
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 3px 8px rgba(0, 0, 0, 0.45);
+}
+
+/* Tactile Sculpted Keycap Buttons */
+.alnd-keycap-primary {
+  background: linear-gradient(180deg, #ee5b2f 0%, #d9461b 100%);
+  color: #ffffff;
+  border: 1px solid rgba(153, 47, 16, 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 2px 0 #992f10,
+    0 10px 20px -8px rgba(224, 79, 38, 0.48);
+  transition: transform 120ms ease, box-shadow 120ms ease, filter 120ms ease;
+}
+
+.alnd-keycap-primary:hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+
+.alnd-keycap-primary:active:not(:disabled) {
+  transform: translateY(1.5px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 0.5px 0 #992f10,
+    0 3px 8px -4px rgba(224, 79, 38, 0.4);
+}
+
+.alnd-keycap-secondary {
+  background: linear-gradient(180deg, #ffffff 0%, #eef2f7 100%);
+  color: #0e131b;
+  border: 1px solid rgba(14, 19, 27, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 2px 0 #c6d0dd,
+    0 6px 14px -6px rgba(13, 18, 25, 0.12);
+  transition: transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease;
+}
+
+.alnd-keycap-secondary:hover:not(:disabled) {
+  border-color: rgba(14, 19, 27, 0.26);
+}
+
+.alnd-keycap-secondary:active:not(:disabled) {
+  transform: translateY(1.5px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 0.5px 0 #c6d0dd;
+}
+
+.dark .alnd-keycap-secondary {
+  background: linear-gradient(180deg, #1d2636 0%, #141b27 100%);
+  color: #f1f5f9;
+  border-color: rgba(255, 255, 255, 0.13);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 2px 0 #05070b,
+    0 6px 14px -6px rgba(0, 0, 0, 0.55);
+}
+
+.dark .alnd-keycap-secondary:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.dark .alnd-keycap-secondary:active:not(:disabled) {
+  transform: translateY(1.5px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 0.5px 0 #05070b;
+}
+
+/* Tactile Paper Surface Plate (Cards that earn their elevation) */
+.alnd-plate {
+  background: linear-gradient(180deg, #ffffff 0%, #f9fbfd 100%);
+  border: 1px solid rgba(14, 19, 27, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 2px 5px rgba(13, 18, 25, 0.05),
+    0 16px 34px -18px rgba(13, 18, 25, 0.16);
+}
+
+.dark .alnd-plate {
+  background: linear-gradient(180deg, #151d2a 0%, #101621 100%);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 2px 8px rgba(0, 0, 0, 0.3),
+    0 18px 38px -18px rgba(0, 0, 0, 0.65);
+}
+
+/* Physical 3D Stacked Index Card Deck for FSRS-5 */
+.alnd-card-stack {
+  position: relative;
+  z-index: 1;
+}
+
+.alnd-card-stack::before,
+.alnd-card-stack::after {
+  content: "";
+  position: absolute;
+  border-radius: 16px;
+  pointer-events: none;
+  border: 1px solid rgba(14, 19, 27, 0.16);
+}
+
+.alnd-card-stack::before {
+  inset: 0 10px -6px 10px;
+  z-index: -1;
+  background: #f5f7fa;
+  box-shadow: 0 6px 14px -8px rgba(13, 18, 25, 0.16);
+}
+
+.alnd-card-stack::after {
+  inset: 0 22px -12px 22px;
+  z-index: -2;
+  background: #eaeff5;
+  box-shadow: 0 10px 22px -12px rgba(13, 18, 25, 0.16);
+}
+
+.dark .alnd-card-stack::before {
+  background: #131b29;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.dark .alnd-card-stack::after {
+  background: #0e1420;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+/* Floating Frosted Glass Pill Navbar */
+.alnd-nav-pill {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: saturate(165%) blur(16px);
+  -webkit-backdrop-filter: saturate(165%) blur(16px);
+  border: 1px solid rgba(14, 19, 27, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 4px 12px -4px rgba(13, 18, 25, 0.08),
+    0 16px 32px -14px rgba(13, 18, 25, 0.14);
+}
+
+/* Custom Knurled Instrument Range Faders */
+.alnd-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 7px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1.5px 3px rgba(0, 0, 0, 0.72),
+    0 1px 0 rgba(255, 255, 255, 0.06);
+  outline: none;
+  cursor: pointer;
+}
+
+.alnd-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #ffffff 0%, #d3dce7 100%);
+  border: 2.5px solid var(--thumb-color, #e04f26);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 2px 6px rgba(0, 0, 0, 0.55);
+  transition: transform 100ms ease;
+}
+
+.alnd-range::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+.alnd-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #ffffff 0%, #d3dce7 100%);
+  border: 2.5px solid var(--thumb-color, #e04f26);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 2px 6px rgba(0, 0, 0, 0.55);
+  transition: transform 100ms ease;
+}
+
+.katex {
+  margin: 0 0.14em;
 }
 
 .katex-display {
@@ -43,4 +376,16 @@
   overflow-x: auto;
   overflow-y: hidden;
   padding: 0.15rem 0;
+}
+
+.katex-display .katex {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alnd-keycap-primary,
+  .alnd-keycap-secondary,
+  .alnd-range::-webkit-slider-thumb {
+    transition: none;
+  }
 }
