@@ -9,10 +9,14 @@ import {
   chunkPages,
   embedChunksBatch,
   hashSourceText,
+  hybridSearchAcrossSources,
   hybridSearchChunks,
   resolveFolderContextChain,
 } from "@/server/ai/ingest";
-import { generateStudyPackFromChunks } from "@/server/ai/generator";
+import {
+  evaluateFeynmanExplanation,
+  generateStudyPackFromChunks,
+} from "@/server/ai/generator";
 import { enforceAndReserveSpend, settleSpend, SpendGuardError } from "@/server/ai/gateway";
 import {
   computeConceptMastery,
@@ -128,7 +132,7 @@ export function registerAlignedMcpTools(server: McpServer, getCtx: () => McpCtx)
 
   server.tool(
     "get_pack",
-    "Read a full Study Pack including its study guide, interactive lab config, Lead-and-Reveal problem set, and concept mastery.",
+    "Read a full Study Kit including its cited study guide, interactive visual breakdown, step-by-step practice exam, and concept mastery.",
     { slug: z.string().min(1) },
     async ({ slug }) => {
       const { user } = getCtx();
@@ -157,7 +161,7 @@ export function registerAlignedMcpTools(server: McpServer, getCtx: () => McpCtx)
 
   server.tool(
     "create_pack_from_text",
-    "Ingest notes, a syllabus, or reading text and generate a complete Study Pack (cited guide, interactive lab, worked problems, and FSRS-5 review items).",
+    "Ingest notes, a syllabus, or reading text from any subject and generate a complete Study Kit (cited guide, interactive visual breakdown, practice exam, and spaced-repetition flashcards).",
     {
       title: z.string().min(1).max(140),
       text: z.string().min(60).max(50_000),
@@ -302,7 +306,7 @@ export function registerAlignedMcpTools(server: McpServer, getCtx: () => McpCtx)
 
   server.tool(
     "get_due_reviews",
-    "Fetch multi-type FSRS-5 review items (flashcards, MCQs, cloze, mini-problems) currently due across your library or a specific pack.",
+    "Fetch multi-type spaced-repetition review items (flashcards, MCQs, cloze, practice questions) currently due across your library or a specific Study Kit.",
     {
       packSlug: z.string().optional(),
       limit: z.number().int().min(1).max(30).default(12),
@@ -350,7 +354,7 @@ export function registerAlignedMcpTools(server: McpServer, getCtx: () => McpCtx)
 
   server.tool(
     "submit_review",
-    "Record an FSRS-5 review rating (1=Again, 2=Hard, 3=Good, 4=Easy) after quizzing the learner.",
+    "Record a spaced-repetition review rating (1=Again, 2=Hard, 3=Good, 4=Easy) after quizzing the learner.",
     {
       reviewItemId: z.string().uuid(),
       rating: z.number().int().min(1).max(4),
@@ -529,6 +533,160 @@ export function registerAlignedMcpTools(server: McpServer, getCtx: () => McpCtx)
         token: created.token,
         permission: created.permission,
       });
+    },
+  );
+
+  server.tool(
+    "list_sources",
+    "List uploaded source documents in your AlignEd library, optionally filtered by folderId.",
+    {
+      folderId: z.string().uuid().optional(),
+    },
+    async ({ folderId }) => {
+      const { user } = getCtx();
+      const db = getDb();
+      const rows = await db
+        .select({
+          id: schema.sources.id,
+          title: schema.sources.title,
+          kind: schema.sources.kind,
+          folderId: schema.sources.folderId,
+          pageCount: schema.sources.pageCount,
+          createdAt: schema.sources.createdAt,
+        })
+        .from(schema.sources)
+        .where(
+          folderId
+            ? and(eq(schema.sources.userId, user.id), eq(schema.sources.folderId, folderId))
+            : eq(schema.sources.userId, user.id),
+        )
+        .orderBy(desc(schema.sources.createdAt));
+      return textResult({ sources: rows });
+    },
+  );
+
+  server.tool(
+    "upload_source_text",
+    "Save and index a reading, lecture transcript, or notes document directly into your AlignEd library without generating a kit yet.",
+    {
+      title: z.string().min(1).max(160),
+      text: z.string().min(60).max(120_000),
+      folderId: z.string().uuid().optional(),
+    },
+    async ({ title, text, folderId }) => {
+      const { user } = getCtx();
+      const db = getDb();
+      let validFolderId: string | null = null;
+      if (folderId) {
+        const [f] = await db
+          .select({ id: schema.folders.id })
+          .from(schema.folders)
+          .where(and(eq(schema.folders.id, folderId), eq(schema.folders.userId, user.id)))
+          .limit(1);
+        if (f) validFolderId = f.id;
+      }
+      const chunks = chunkPages([{ pageNumber: 1, text }]);
+      const [source] = await db
+        .insert(schema.sources)
+        .values({
+          userId: user.id,
+          folderId: validFolderId,
+          title: title.trim(),
+          kind: "paste",
+          rawText: text.slice(0, 200_000),
+          pageCount: 1,
+          fileHash: hashSourceText(text),
+        })
+        .returning();
+      if (!source) return textResult({ error: "Could not save source." });
+      const embeddings = await embedChunksBatch(chunks, null);
+      if (chunks.length > 0) {
+        await db.insert(schema.sourceChunks).values(
+          chunks.map((c, idx) => ({
+            sourceId: source.id,
+            pageNumber: c.pageNumber,
+            chunkIndex: c.chunkIndex,
+            heading: c.heading,
+            content: c.content,
+            embedding: embeddings[idx] ?? null,
+          })),
+        );
+      }
+      return textResult({
+        sourceId: source.id,
+        title: source.title,
+        chunkCount: chunks.length,
+        folderId: validFolderId,
+      });
+    },
+  );
+
+  server.tool(
+    "search_library",
+    "Run hybrid semantic and keyword search across all your uploaded AlignEd library sources (or within one folder).",
+    {
+      query: z.string().min(2).max(400),
+      folderId: z.string().uuid().optional(),
+      limit: z.number().int().min(1).max(12).default(6),
+    },
+    async ({ query, folderId, limit }) => {
+      const { user } = getCtx();
+      const db = getDb();
+      const userSources = await db
+        .select({ id: schema.sources.id })
+        .from(schema.sources)
+        .where(
+          folderId
+            ? and(eq(schema.sources.userId, user.id), eq(schema.sources.folderId, folderId))
+            : eq(schema.sources.userId, user.id),
+        );
+      const hits = await hybridSearchAcrossSources({
+        sourceIds: userSources.map((s) => s.id),
+        query,
+        limit,
+      });
+      return textResult({ results: hits });
+    },
+  );
+
+  server.tool(
+    "evaluate_explanation",
+    "Run AlignEd's Teach-It-Back (Feynman) check: compare a learner's plain-language explanation against the indexed passages of a Study Kit.",
+    {
+      packSlug: z.string().min(1),
+      conceptLabel: z.string().min(1).max(180),
+      explanation: z.string().min(20).max(4000),
+    },
+    async ({ packSlug, conceptLabel, explanation }) => {
+      const { user, ipHash } = getCtx();
+      const pack = await getHydratedPackBySlug(packSlug, user.id);
+      if (!pack) return textResult({ error: "Study kit not found." });
+      try {
+        const passages = pack.sourceId
+          ? await hybridSearchChunks({
+              sourceId: pack.sourceId,
+              query: `${conceptLabel} ${explanation.slice(0, 200)}`,
+              limit: 5,
+            })
+          : [];
+        const evaluation = await evaluateFeynmanExplanation({
+          userId: user.id,
+          tier: user.tier,
+          packsGenerated: user.packsGenerated,
+          tutorTurnsUsed: user.tutorTurnsUsed,
+          ipHash,
+          packTitle: pack.title,
+          subject: pack.subject,
+          conceptLabel,
+          explanation,
+          sourcePassages: passages,
+          byok: null,
+        });
+        return textResult({ evaluation });
+      } catch (err) {
+        if (err instanceof SpendGuardError) return textResult({ error: err.message });
+        throw err;
+      }
     },
   );
 }

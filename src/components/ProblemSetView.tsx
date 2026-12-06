@@ -219,7 +219,7 @@ function WorkedProblemCard({
           value={answer}
           onChange={(e) => setAnswer(e.target.value)}
           rows={3}
-          placeholder="Write your quantitative conclusion and economic intuition here..."
+          placeholder="Write your response, argument, or reasoning here for instant rubric feedback..."
           className="mt-3 w-full rounded-xl border border-current/16 bg-black/[0.02] px-3.5 py-2.5 text-sm shadow-[inset_0_1.5px_3px_rgba(0,0,0,0.06)] outline-none focus:border-[#E04F26] dark:bg-black/25"
         />
 
@@ -231,12 +231,12 @@ function WorkedProblemCard({
             className="alnd-keycap-primary inline-flex h-10 items-center gap-2 rounded-xl px-4 text-xs font-semibold disabled:opacity-60"
           >
             {grading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            <span>Grade against rubric</span>
+            <span>Grade my response</span>
           </button>
           <button
             type="button"
             disabled={!allStepsDone}
-            title={allStepsDone ? "Toggle model answer and rubric" : "Complete all Lead-and-Reveal steps above first"}
+            title={allStepsDone ? "Toggle model answer and rubric" : "Complete all reasoning steps above first"}
             onClick={() => setShowModel((v) => !v)}
             className="alnd-keycap-secondary inline-flex h-10 items-center gap-1.5 rounded-xl px-4 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-45"
           >

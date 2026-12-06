@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
-import { getCurrentUser } from "@/server/auth";
-import { getSharedPackByToken, listStudioSidebar } from "@/server/packs";
-import { StudioShell } from "@/components/StudioShell";
+import { getCurrentUser, getGuestRecentSlugs } from "@/server/auth";
+import { getSharedPackByToken, listWorkspaceNav } from "@/server/packs";
+import { AppWorkspaceShell } from "@/components/workspace/AppWorkspaceShell";
+import { PackViewerClient } from "@/components/workspace/PackViewerClient";
 
 export const dynamic = "force-dynamic";
 
@@ -12,23 +13,25 @@ export default async function SharedPackPage({
 }) {
   const { token } = await params;
   const user = await getCurrentUser();
-  const [shared, sidebar] = await Promise.all([
+  const guestSlugs = !user ? await getGuestRecentSlugs() : [];
+  const [shared, nav] = await Promise.all([
     getSharedPackByToken(token, user?.id ?? null),
-    listStudioSidebar(user?.id ?? null),
+    listWorkspaceNav(user?.id ?? null, guestSlugs),
   ]);
 
   if (!shared) notFound();
 
   return (
-    <StudioShell
-      initialPack={shared.pack}
-      sidebar={sidebar}
-      initialUser={user}
-      sharedBanner={{
-        token: shared.token,
-        permission: shared.permission,
-        viewsCount: shared.viewsCount,
-      }}
-    />
+    <AppWorkspaceShell user={user} nav={nav} activePackSlug={shared.pack.slug}>
+      <PackViewerClient
+        pack={shared.pack}
+        user={user}
+        sharedBanner={{
+          token: shared.token,
+          permission: shared.permission,
+          viewsCount: shared.viewsCount,
+        }}
+      />
+    </AppWorkspaceShell>
   );
 }

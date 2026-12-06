@@ -9,6 +9,8 @@ import { getDb, schema } from "@/server/db";
 
 export const FREE_TIER_MAX_PACKS = 3;
 export const FREE_TIER_MAX_TUTOR_TURNS = 30;
+export const GUEST_DAILY_MAX_PACKS = 2;
+export const GUEST_DAILY_MAX_TURNS = 12;
 export const IP_HOURLY_PACK_LIMIT = 18;
 export const IP_HOURLY_TURN_LIMIT = 120;
 export const IP_HOURLY_BYOK_LIMIT = 60;
@@ -189,14 +191,6 @@ export async function enforceAndReserveSpend(params: {
   const bucket = params.bucket ?? "public";
 
   if (bucket === "public") {
-    if (!params.userId) {
-      throw new SpendGuardError(
-        "AUTH_REQUIRED",
-        "Sign in with Google or email to run AI generation, or add your own API key in API Key Settings.",
-        401,
-      );
-    }
-
     // Shared-NAT safe hourly burst check per hashed IP across public operations
     const hourlyLimit = params.kind === "pack" ? IP_HOURLY_PACK_LIMIT : IP_HOURLY_TURN_LIMIT;
     const recentRows = await db.execute<{ cnt: number }>(sql`
@@ -215,9 +209,46 @@ export async function enforceAndReserveSpend(params: {
       );
     }
 
-    // Atomic quota check-and-increment in Postgres (eliminates TOCTOU race condition)
+    // Signed-out guest instant trial: 2 study kits + 12 interactive AI turns per IP per 24h
     let quotaIncremented: "pack" | "turn" | null = null;
-    if (params.kind === "pack") {
+    if (!params.userId) {
+      if (params.kind === "pack") {
+        const guestPacks = await db.execute<{ cnt: number }>(sql`
+          SELECT count(*)::int AS cnt
+          FROM aligned_v2.usage_ledger
+          WHERE ip_hash = ${params.ipHash}
+            AND user_id IS NULL
+            AND bucket = 'public'
+            AND operation = 'generate_pack'
+            AND created_at > now() - interval '24 hours'
+        `);
+        if (Number(guestPacks[0]?.cnt ?? 0) >= GUEST_DAILY_MAX_PACKS) {
+          throw new SpendGuardError(
+            "AUTH_REQUIRED",
+            "You have used your 2 instant guest study kits. Sign in free for 3 more saved kits and course folders, or add your own API key in Settings.",
+            401,
+          );
+        }
+      } else if (params.kind === "turn" || params.kind === "vision") {
+        const guestTurns = await db.execute<{ cnt: number }>(sql`
+          SELECT count(*)::int AS cnt
+          FROM aligned_v2.usage_ledger
+          WHERE ip_hash = ${params.ipHash}
+            AND user_id IS NULL
+            AND bucket = 'public'
+            AND operation <> 'generate_pack'
+            AND created_at > now() - interval '24 hours'
+        `);
+        if (Number(guestTurns[0]?.cnt ?? 0) >= GUEST_DAILY_MAX_TURNS) {
+          throw new SpendGuardError(
+            "AUTH_REQUIRED",
+            "You have used your 12 instant guest AI turns. Sign in free for 30 more turns and saved progress, or add your own API key in Settings.",
+            401,
+          );
+        }
+      }
+    } else if (params.kind === "pack") {
+      // Atomic quota check-and-increment in Postgres (eliminates TOCTOU race condition)
       const claimed = await db.execute<{ id: string }>(sql`
         UPDATE aligned_v2.users
         SET packs_generated = packs_generated + 1
@@ -228,7 +259,7 @@ export async function enforceAndReserveSpend(params: {
       if (claimed.length === 0) {
         throw new SpendGuardError(
           "QUOTA_EXCEEDED",
-          `You have used all ${FREE_TIER_MAX_PACKS} free Study Pack generations. Paste your own Gemini, OpenAI, or Anthropic key in API Key Settings for unlimited packs.`,
+          `You have used all ${FREE_TIER_MAX_PACKS} free Study Kit generations. Paste your own Gemini, OpenAI, or Anthropic key in Settings for unlimited kits.`,
           429,
         );
       }
@@ -244,7 +275,7 @@ export async function enforceAndReserveSpend(params: {
       if (claimed.length === 0) {
         throw new SpendGuardError(
           "QUOTA_EXCEEDED",
-          `You have used all ${FREE_TIER_MAX_TUTOR_TURNS} free tutor, grading, and diagram turns. Add a browser-only API key in Settings for unlimited turns.`,
+          `You have used all ${FREE_TIER_MAX_TUTOR_TURNS} free tutor, grading, and Teach-It-Back turns. Add a browser-only API key in Settings for unlimited turns.`,
           429,
         );
       }
@@ -263,13 +294,13 @@ export async function enforceAndReserveSpend(params: {
 
     if (reserved.length === 0) {
       // Refund user counter since global cap blocked execution
-      if (quotaIncremented === "pack") {
+      if (params.userId && quotaIncremented === "pack") {
         await db.execute(sql`
           UPDATE aligned_v2.users
           SET packs_generated = GREATEST(0, packs_generated - 1)
           WHERE id = ${params.userId}::uuid
         `);
-      } else if (quotaIncremented === "turn") {
+      } else if (params.userId && quotaIncremented === "turn") {
         await db.execute(sql`
           UPDATE aligned_v2.users
           SET tutor_turns_used = GREATEST(0, tutor_turns_used - 1)
@@ -278,7 +309,7 @@ export async function enforceAndReserveSpend(params: {
       }
       throw new SpendGuardError(
         "GLOBAL_CAP_REACHED",
-        "AlignEd's public free AI pool has reached its hard safety cap. All flagship courses remain free, and you can paste your own Gemini, OpenAI, or Anthropic key in API Key Settings for unlimited generation.",
+        "AlignEd's public free AI pool has reached its hard safety cap. All example kits remain free, and you can paste your own Gemini, OpenAI, or Anthropic key in Settings for unlimited generation.",
         503,
       );
     }

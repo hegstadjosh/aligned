@@ -9,10 +9,18 @@ import {
 } from "@/lib/fsrs";
 import { renderSafeInlineMathMarkdown, renderSafeMathMarkdown } from "@/lib/safeMarkdown";
 import { interactiveLabSchema } from "@/lib/schemas/labs";
-import { runWithMcpAuth } from "@/app/api/mcp/[transport]/route";
-import { validatePublicUrl } from "@/app/api/packs/create/route";
+import { audioBriefingSchema, feynmanEvaluationSchema } from "@/lib/schemas/pack";
+import { runWithMcpAuth } from "@/server/mcpAuthContext";
+import { validatePublicUrl } from "@/server/urlFetch";
 import { getEmbeddingModel } from "@/server/ai/gateway";
-import { getCanonicalOrigin, makeSessionToken, verifySessionToken, type SessionUser } from "@/server/auth";
+import {
+  decodeGuestSlugsCookie,
+  encodeGuestSlugsCookie,
+  getCanonicalOrigin,
+  makeSessionToken,
+  verifySessionToken,
+  type SessionUser,
+} from "@/server/auth";
 
 describe("FSRS-5 scheduler and concept mastery", () => {
   it("transitions cleanly across new -> learning -> review -> relearning", () => {
@@ -249,5 +257,78 @@ describe("Cold-Eyes Security Regression Guards", () => {
     expect(verifySessionToken("11111111-1111-1111-1111-111111111111.NaN.bad")).toBeNull();
     expect(verifySessionToken("11111111-1111-1111-1111-111111111111.1000.bad")).toBeNull();
     expect(verifySessionToken(valid.slice(0, -2) + "xx")).toBeNull();
+  });
+
+  it("validates universal concept_map, comparison_matrix, audio seminar, feynman schemas and guest cookie signing", () => {
+    const cm = interactiveLabSchema.safeParse({
+      type: "concept_map",
+      title: "19th-Century Reform",
+      subtitle: "Cause and effect",
+      nodes: [
+        { id: "n1", label: "Node 1", category: "core", summary: "Summary 1" },
+        { id: "n2", label: "Node 2", category: "mechanism", summary: "Summary 2" },
+        { id: "n3", label: "Node 3", category: "evidence", summary: "Summary 3" },
+        { id: "n4", label: "Node 4", category: "implication", summary: "Summary 4" },
+      ],
+      edges: [
+        { from: "n1", to: "n2", relation: "triggers" },
+        { from: "n2", to: "n3", relation: "shown by" },
+        { from: "n3", to: "n4", relation: "leads to" },
+      ],
+      predictChallenge: {
+        prompt: "Question?",
+        options: ["A", "B"],
+        correctIndex: 0,
+        explanation: "Because A.",
+      },
+    });
+    expect(cm.success).toBe(true);
+
+    const mx = interactiveLabSchema.safeParse({
+      type: "comparison_matrix",
+      title: "Compare Thinkers",
+      subtitle: "Three views",
+      subjects: [
+        { id: "a", name: "Author A", roleOrEra: "1798" },
+        { id: "b", name: "Author B", roleOrEra: "1912" },
+      ],
+      dimensions: [
+        { dimension: "Diagnosis", cells: [{ subjectId: "a", summary: "X" }, { subjectId: "b", summary: "Y" }], keyContrast: "Shift inward" },
+        { dimension: "Reform", cells: [{ subjectId: "a", summary: "X" }, { subjectId: "b", summary: "Y" }], keyContrast: "State vs spirit" },
+        { dimension: "Audience", cells: [{ subjectId: "a", summary: "X" }, { subjectId: "b", summary: "Y" }], keyContrast: "Chronicle vs poem" },
+      ],
+      predictChallenge: {
+        prompt: "Which contrasts?",
+        options: ["One", "Two"],
+        correctIndex: 0,
+        explanation: "One.",
+      },
+    });
+    expect(mx.success).toBe(true);
+
+    const aud = audioBriefingSchema.safeParse({
+      title: "Seminar",
+      durationLabel: "3 min",
+      summary: "Summary",
+      turns: Array.from({ length: 6 }, (_, i) => ({
+        speaker: i % 2 === 0 ? "Alex" : "Sam",
+        text: `Turn ${i + 1} explanation.`,
+      })),
+    });
+    expect(aud.success).toBe(true);
+
+    const fey = feynmanEvaluationSchema.safeParse({
+      clarityScore: 84,
+      verdict: "Strong core grasp",
+      whatYouNailed: ["Explained NMDA coincidence detection"],
+      whatYouMissed: [{ point: "Forgot Mg2+ plug", citationRef: "[§4]" }],
+      sharperPhrasing: "NMDA requires glutamate plus depolarization.",
+      followUpQuestion: "What happens if Mg2+ is removed?",
+    });
+    expect(fey.success).toBe(true);
+
+    const cookieVal = encodeGuestSlugsCookie(["pack-one-abc123", "pack-two-def456", "../evil"]);
+    expect(decodeGuestSlugsCookie(cookieVal)).toEqual(["pack-one-abc123", "pack-two-def456"]);
+    expect(decodeGuestSlugsCookie(cookieVal + "tampered")).toEqual([]);
   });
 });

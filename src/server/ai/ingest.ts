@@ -137,6 +137,11 @@ export interface RetrievedChunk {
   score: number;
 }
 
+export interface CrossSourceChunk extends RetrievedChunk {
+  sourceId: string;
+  sourceTitle: string;
+}
+
 /**
  * Hybrid retrieval combining pgvector cosine similarity + Postgres tsvector BM25
  * + heading/literal boost so queries like "Lecture 3" or "Table 2" never miss.
@@ -243,6 +248,159 @@ export async function hybridSearchChunks(params: {
   `);
   return rows.map((r) => ({
     id: r.id,
+    pageNumber: Number(r.page_number),
+    chunkIndex: Number(r.chunk_index),
+    heading: r.heading,
+    content: r.content,
+    score: Number(r.score),
+  }));
+}
+
+/**
+ * Multi-document hybrid search across a caller-authorized list of source IDs.
+ */
+export async function hybridSearchAcrossSources(params: {
+  sourceIds: string[];
+  query: string;
+  limit?: number;
+  byok?: ByokCredentials | null;
+}): Promise<CrossSourceChunk[]> {
+  const uniqueIds = Array.from(new Set(params.sourceIds.filter(Boolean))).slice(0, 40);
+  if (uniqueIds.length === 0) return [];
+  const db = getDb();
+  const limit = Math.min(18, Math.max(1, params.limit ?? 8));
+  const queryText = params.query.trim();
+  const idArrayLiteral = `{${uniqueIds.join(",")}}`;
+
+  if (!queryText) {
+    const rows = await db.execute<{
+      id: string;
+      source_id: string;
+      source_title: string;
+      page_number: number;
+      chunk_index: number;
+      heading: string;
+      content: string;
+    }>(sql`
+      SELECT
+        sc.id,
+        sc.source_id,
+        s.title AS source_title,
+        sc.page_number,
+        sc.chunk_index,
+        sc.heading,
+        sc.content
+      FROM aligned_v2.source_chunks sc
+      JOIN aligned_v2.sources s ON s.id = sc.source_id
+      WHERE sc.source_id = ANY(${idArrayLiteral}::uuid[])
+      ORDER BY s.created_at DESC, sc.chunk_index ASC
+      LIMIT ${limit}
+    `);
+    return rows.map((r) => ({
+      id: r.id,
+      sourceId: r.source_id,
+      sourceTitle: r.source_title,
+      pageNumber: Number(r.page_number),
+      chunkIndex: Number(r.chunk_index),
+      heading: r.heading,
+      content: r.content,
+      score: 1,
+    }));
+  }
+
+  let queryVector: number[] | null = null;
+  const embModel = getEmbeddingModel(params.byok ?? null);
+  if (embModel) {
+    try {
+      const { embedding } = await embed({
+        model: embModel,
+        value: queryText.slice(0, 2000),
+        providerOptions: {
+          google: { outputDimensionality: 768 },
+        },
+      });
+      queryVector = normalizeEmbedding768(embedding);
+    } catch {
+      queryVector = null;
+    }
+  }
+
+  if (queryVector) {
+    const vecLiteral = `[${queryVector.join(",")}]`;
+    const rows = await db.execute<{
+      id: string;
+      source_id: string;
+      source_title: string;
+      page_number: number;
+      chunk_index: number;
+      heading: string;
+      content: string;
+      score: number;
+    }>(sql`
+      SELECT
+        sc.id,
+        sc.source_id,
+        s.title AS source_title,
+        sc.page_number,
+        sc.chunk_index,
+        sc.heading,
+        sc.content,
+        (
+          COALESCE(CASE WHEN sc.embedding IS NOT NULL THEN 1 - (sc.embedding <=> ${vecLiteral}::vector) ELSE 0 END, 0) * 0.65
+          + COALESCE(ts_rank_cd(sc.search_tsv, plainto_tsquery('english', ${queryText})), 0) * 0.35
+          + CASE WHEN lower(sc.heading) LIKE '%' || lower(${queryText.slice(0, 60)}) || '%' THEN 0.25 ELSE 0 END
+        )::float AS score
+      FROM aligned_v2.source_chunks sc
+      JOIN aligned_v2.sources s ON s.id = sc.source_id
+      WHERE sc.source_id = ANY(${idArrayLiteral}::uuid[])
+      ORDER BY score DESC, sc.chunk_index ASC
+      LIMIT ${limit}
+    `);
+    return rows.map((r) => ({
+      id: r.id,
+      sourceId: r.source_id,
+      sourceTitle: r.source_title,
+      pageNumber: Number(r.page_number),
+      chunkIndex: Number(r.chunk_index),
+      heading: r.heading,
+      content: r.content,
+      score: Number(r.score),
+    }));
+  }
+
+  const rows = await db.execute<{
+    id: string;
+    source_id: string;
+    source_title: string;
+    page_number: number;
+    chunk_index: number;
+    heading: string;
+    content: string;
+    score: number;
+  }>(sql`
+    SELECT
+      sc.id,
+      sc.source_id,
+      s.title AS source_title,
+      sc.page_number,
+      sc.chunk_index,
+      sc.heading,
+      sc.content,
+      (
+        COALESCE(ts_rank_cd(sc.search_tsv, plainto_tsquery('english', ${queryText})), 0)
+        + CASE WHEN lower(sc.heading) LIKE '%' || lower(${queryText.slice(0, 60)}) || '%' THEN 0.4 ELSE 0 END
+        + CASE WHEN lower(sc.content) LIKE '%' || lower(${queryText.slice(0, 60)}) || '%' THEN 0.2 ELSE 0 END
+      )::float AS score
+    FROM aligned_v2.source_chunks sc
+    JOIN aligned_v2.sources s ON s.id = sc.source_id
+    WHERE sc.source_id = ANY(${idArrayLiteral}::uuid[])
+    ORDER BY score DESC, sc.chunk_index ASC
+    LIMIT ${limit}
+  `);
+  return rows.map((r) => ({
+    id: r.id,
+    sourceId: r.source_id,
+    sourceTitle: r.source_title,
     pageNumber: Number(r.page_number),
     chunkIndex: Number(r.chunk_index),
     heading: r.heading,

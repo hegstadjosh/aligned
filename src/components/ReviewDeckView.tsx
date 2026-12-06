@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, RotateCcw, XCircle } from "lucide-react";
+import { CheckCircle2, Download, RotateCcw, XCircle } from "lucide-react";
 import {
   createInitialFsrsState,
   type FsrsPhase,
@@ -191,8 +191,37 @@ export function ReviewDeckView({
   const kindLabel: Record<string, string> = {
     flashcard: "Flashcard",
     mcq: "Multiple choice",
-    cloze: "Cloze recall",
-    mini_problem: "Mini-problem",
+    cloze: "Fill in the blank",
+    mini_problem: "Quick apply",
+  };
+
+  const exportAnkiTsv = () => {
+    const clean = (s: string) => s.replace(/\t/g, " ").replace(/\r?\n/g, "<br>");
+    const rows = filtered.map((item) => {
+      let front = "";
+      let back = "";
+      if (item.prompt.kind === "flashcard") {
+        front = item.prompt.front;
+        back = item.prompt.back;
+      } else if (item.prompt.kind === "mcq") {
+        front = `${item.prompt.question}<br>${item.prompt.options.map((o, i) => `${LETTERS[i] ?? i + 1}) ${o}`).join("<br>")}`;
+        back = `${item.prompt.options[item.prompt.correctIndex] ?? ""}<br><br>${item.prompt.explanation}`;
+      } else if (item.prompt.kind === "cloze") {
+        front = item.prompt.promptWithBlank.replace("{{blank}}", "____");
+        back = `${item.prompt.answer}<br><br>${item.prompt.explanation}`;
+      } else {
+        front = item.prompt.prompt;
+        back = `${item.prompt.keyResult}<br><br>${item.prompt.solutionSteps}`;
+      }
+      return `${clean(front)}\t${clean(back)}\t${clean(item.conceptLabel)}`;
+    });
+    const blob = new Blob([rows.join("\n")], { type: "text/tab-separated-values;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "aligned-anki-cards.tsv";
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -217,6 +246,14 @@ export function ReviewDeckView({
               {current.conceptLabel} ×
             </button>
           )}
+          <button
+            type="button"
+            onClick={exportAnkiTsv}
+            className="alnd-keycap-secondary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Anki .tsv</span>
+          </button>
           <button
             type="button"
             aria-label="Restart review deck"
@@ -442,7 +479,7 @@ export function ReviewDeckView({
             <kbd className="rounded border border-current/20 bg-white/70 px-1.5 py-0.5 text-[10px] dark:bg-white/5">
               1-4
             </kbd>
-            Rate FSRS-5 recall
+            Rate recall
           </span>
         </div>
       )}

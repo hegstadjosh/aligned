@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
-import { getCurrentUser } from "@/server/auth";
-import { getHydratedPackBySlug, listStudioSidebar } from "@/server/packs";
-import { StudioShell } from "@/components/StudioShell";
+import { getCurrentUser, getGuestRecentSlugs } from "@/server/auth";
+import { getHydratedPackBySlug, listWorkspaceNav } from "@/server/packs";
+import { AppWorkspaceShell } from "@/components/workspace/AppWorkspaceShell";
+import { PackViewerClient } from "@/components/workspace/PackViewerClient";
 
 export const dynamic = "force-dynamic";
 
@@ -12,12 +13,17 @@ export default async function PackPage({
 }) {
   const { slug } = await params;
   const user = await getCurrentUser();
-  const [pack, sidebar] = await Promise.all([
-    getHydratedPackBySlug(slug, user?.id ?? null),
-    listStudioSidebar(user?.id ?? null),
+  const guestSlugs = !user ? await getGuestRecentSlugs() : [];
+  const [pack, nav] = await Promise.all([
+    getHydratedPackBySlug(slug, user?.id ?? null, guestSlugs.includes(slug)),
+    listWorkspaceNav(user?.id ?? null, guestSlugs),
   ]);
 
   if (!pack) notFound();
 
-  return <StudioShell initialPack={pack} sidebar={sidebar} initialUser={user} />;
+  return (
+    <AppWorkspaceShell user={user} nav={nav} activePackSlug={pack.slug}>
+      <PackViewerClient pack={pack} user={user} />
+    </AppWorkspaceShell>
+  );
 }

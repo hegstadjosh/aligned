@@ -38,25 +38,27 @@ export function BrandMark({
           stroke={inverted ? "rgba(255,255,255,0.18)" : "rgba(14,19,27,0.22)"}
           strokeWidth="1.2"
         />
-        {/* Subtle coordinate crosshairs */}
-        <line x1="7" y1="16" x2="25" y2="16" stroke="rgba(255,255,255,0.11)" strokeWidth="1" />
-        <line x1="16" y1="7" x2="16" y2="25" stroke="rgba(255,255,255,0.11)" strokeWidth="1" />
-        {/* Demand curve (sky cobalt) */}
+        {/* Precision stacked folio / knowledge alignment bars converging on a focal node */}
         <path
-          d="M7.5 9.5C11.5 14 17.5 18.8 24.5 22.5"
+          d="M8.5 11.2H18.5"
+          stroke="#94A3B8"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        />
+        <path
+          d="M8.5 16H21.5"
           stroke="#38BDF8"
-          strokeWidth="2.1"
+          strokeWidth="2.2"
           strokeLinecap="round"
         />
-        {/* Supply curve (caliper viridian) */}
         <path
-          d="M7.5 23C12 19.2 18 14.2 24.5 9.5"
+          d="M8.5 20.8H16.5"
           stroke="#2DD4A0"
-          strokeWidth="2.1"
+          strokeWidth="2.2"
           strokeLinecap="round"
         />
-        {/* Equilibrium Signal Vermilion actuator node */}
-        <circle cx="16" cy="16.2" r="3.4" fill="#E04F26" stroke="#0D1219" strokeWidth="1.4" />
+        <circle cx="22.8" cy="11.2" r="2.7" fill="#E04F26" />
+        <circle cx="22.8" cy="20.8" r="2" fill="rgba(255,255,255,0.32)" />
       </svg>
 
       {showWordmark && (

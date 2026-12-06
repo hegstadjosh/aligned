@@ -19,6 +19,7 @@ const scrypt = promisify(scryptCb) as (
 
 export const SESSION_COOKIE = "alnd_session";
 export const OAUTH_STATE_COOKIE = "alnd_oauth_state";
+export const GUEST_PACKS_COOKIE = "aligned_guest_packs";
 const SESSION_DAYS = 30;
 
 export interface SessionUser {
@@ -73,6 +74,46 @@ export function sessionCookieConfig() {
     path: "/",
     maxAge: SESSION_DAYS * 86_400,
   };
+}
+
+export function encodeGuestSlugsCookie(slugs: string[]): string {
+  const clean = Array.from(
+    new Set(slugs.map((s) => s.trim()).filter((s) => /^[a-z0-9_-]{4,96}$/i.test(s))),
+  ).slice(0, 8);
+  const payload = Buffer.from(JSON.stringify(clean), "utf8").toString("base64url");
+  return `${payload}.${signHmac(`guest:${payload}`)}`;
+}
+
+export function decodeGuestSlugsCookie(raw: string | undefined): string[] {
+  if (!raw) return [];
+  const parts = raw.split(".");
+  if (parts.length !== 2) return [];
+  const [payload, sig] = parts;
+  if (!payload || !sig) return [];
+  const expected = signHmac(`guest:${payload}`);
+  const a = Buffer.from(expected);
+  const b = Buffer.from(sig);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return [];
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((s): s is string => typeof s === "string" && /^[a-z0-9_-]{4,96}$/i.test(s))
+      .slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
+export async function getGuestRecentSlugs(): Promise<string[]> {
+  const jar = await cookies();
+  return decodeGuestSlugsCookie(jar.get(GUEST_PACKS_COOKIE)?.value);
+}
+
+export async function appendGuestRecentSlug(slug: string): Promise<string> {
+  const existing = await getGuestRecentSlugs();
+  const next = [slug, ...existing.filter((s) => s !== slug)].slice(0, 8);
+  return encodeGuestSlugsCookie(next);
 }
 
 export async function hashPassword(password: string): Promise<string> {

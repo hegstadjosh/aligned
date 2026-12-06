@@ -1,8 +1,13 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { and, asc, desc, eq, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { getDb, schema } from "@/server/db";
-import type { StudyGuideData, ProblemSetData, ReviewItemPrompt } from "@/lib/schemas/pack";
+import type {
+  AudioBriefingData,
+  ProblemSetData,
+  ReviewItemPrompt,
+  StudyGuideData,
+} from "@/lib/schemas/pack";
 import type { InteractiveLabData } from "@/lib/schemas/labs";
 import {
   computeConceptMastery,
@@ -30,6 +35,7 @@ export interface HydratedPack {
   studyGuide: StudyGuideData | null;
   interactiveLabs: InteractiveLabData[];
   problemSet: ProblemSetData | null;
+  audioBriefing: AudioBriefingData | null;
   reviewItems: Array<{
     id: string;
     conceptKey: string;
@@ -65,9 +71,48 @@ export interface HydratedPack {
   }>;
 }
 
-export async function listFlagshipPacks() {
+export interface LibraryPackSummary {
+  id: string;
+  slug: string;
+  title: string;
+  subtitle: string;
+  subject: string;
+  difficulty: string;
+  folderId: string | null;
+  sourceId: string | null;
+  status: string;
+  progressPct: number;
+  isFlagship: boolean;
+  updatedAt: string;
+}
+
+export interface LibrarySourceSummary {
+  id: string;
+  title: string;
+  kind: string;
+  folderId: string | null;
+  pageCount: number;
+  createdAt: string;
+}
+
+export interface LibraryFolderSummary {
+  id: string;
+  parentId: string | null;
+  name: string;
+  slug: string;
+  contextNote: string;
+}
+
+export interface WorkspaceNavData {
+  folders: LibraryFolderSummary[];
+  userPacks: LibraryPackSummary[];
+  guestPacks: LibraryPackSummary[];
+  flagships: LibraryPackSummary[];
+}
+
+export async function listFlagshipPacks(): Promise<LibraryPackSummary[]> {
   const db = getDb();
-  return db
+  const rows = await db
     .select({
       id: schema.packs.id,
       slug: schema.packs.slug,
@@ -75,41 +120,61 @@ export async function listFlagshipPacks() {
       subtitle: schema.packs.subtitle,
       subject: schema.packs.subject,
       difficulty: schema.packs.difficulty,
-      summaryJson: schema.packs.summaryJson,
-      createdAt: schema.packs.createdAt,
+      folderId: schema.packs.folderId,
+      sourceId: schema.packs.sourceId,
+      status: schema.packs.status,
+      progressPct: schema.packs.progressPct,
+      isFlagship: schema.packs.isFlagship,
+      updatedAt: schema.packs.updatedAt,
     })
     .from(schema.packs)
     .where(and(eq(schema.packs.isFlagship, true), eq(schema.packs.status, "ready")))
     .orderBy(asc(schema.packs.createdAt));
+
+  return rows.map((r) => ({ ...r, updatedAt: r.updatedAt.toISOString() }));
 }
 
-export async function listStudioSidebar(userId: string | null) {
+export async function listPacksBySlugs(slugs: string[]): Promise<LibraryPackSummary[]> {
+  const clean = Array.from(new Set(slugs.filter(Boolean))).slice(0, 10);
+  if (clean.length === 0) return [];
   const db = getDb();
-  const flagships = await listFlagshipPacks();
+  const rows = await db
+    .select({
+      id: schema.packs.id,
+      slug: schema.packs.slug,
+      title: schema.packs.title,
+      subtitle: schema.packs.subtitle,
+      subject: schema.packs.subject,
+      difficulty: schema.packs.difficulty,
+      folderId: schema.packs.folderId,
+      sourceId: schema.packs.sourceId,
+      status: schema.packs.status,
+      progressPct: schema.packs.progressPct,
+      isFlagship: schema.packs.isFlagship,
+      updatedAt: schema.packs.updatedAt,
+    })
+    .from(schema.packs)
+    .where(and(inArray(schema.packs.slug, clean), eq(schema.packs.isFlagship, false)))
+    .orderBy(desc(schema.packs.updatedAt));
+
+  return rows.map((r) => ({ ...r, updatedAt: r.updatedAt.toISOString() }));
+}
+
+export async function listWorkspaceNav(
+  userId: string | null,
+  guestSlugs: string[] = [],
+): Promise<WorkspaceNavData> {
+  const db = getDb();
+  const [flagships, guestPacks] = await Promise.all([
+    listFlagshipPacks(),
+    !userId && guestSlugs.length > 0 ? listPacksBySlugs(guestSlugs) : Promise.resolve([]),
+  ]);
 
   if (!userId) {
-    return {
-      folders: [] as Array<{
-        id: string;
-        parentId: string | null;
-        name: string;
-        slug: string;
-        contextNote: string;
-      }>,
-      userPacks: [] as Array<{
-        id: string;
-        slug: string;
-        title: string;
-        subject: string;
-        folderId: string | null;
-        status: string;
-        progressPct: number;
-      }>,
-      flagships,
-    };
+    return { folders: [], userPacks: [], guestPacks, flagships };
   }
 
-  const [userFolders, userPacks] = await Promise.all([
+  const [userFolders, userPackRows] = await Promise.all([
     db
       .select({
         id: schema.folders.id,
@@ -126,17 +191,195 @@ export async function listStudioSidebar(userId: string | null) {
         id: schema.packs.id,
         slug: schema.packs.slug,
         title: schema.packs.title,
+        subtitle: schema.packs.subtitle,
         subject: schema.packs.subject,
+        difficulty: schema.packs.difficulty,
         folderId: schema.packs.folderId,
+        sourceId: schema.packs.sourceId,
         status: schema.packs.status,
         progressPct: schema.packs.progressPct,
+        isFlagship: schema.packs.isFlagship,
+        updatedAt: schema.packs.updatedAt,
       })
       .from(schema.packs)
       .where(and(eq(schema.packs.userId, userId), eq(schema.packs.isFlagship, false)))
       .orderBy(desc(schema.packs.updatedAt)),
   ]);
 
-  return { folders: userFolders, userPacks, flagships };
+  return {
+    folders: userFolders,
+    userPacks: userPackRows.map((r) => ({ ...r, updatedAt: r.updatedAt.toISOString() })),
+    guestPacks: [],
+    flagships,
+  };
+}
+
+export async function listLibraryData(userId: string | null, guestSlugs: string[] = []) {
+  const nav = await listWorkspaceNav(userId, guestSlugs);
+  if (!userId) {
+    return {
+      ...nav,
+      sources: [] as LibrarySourceSummary[],
+    };
+  }
+  const db = getDb();
+  const sourceRows = await db
+    .select({
+      id: schema.sources.id,
+      title: schema.sources.title,
+      kind: schema.sources.kind,
+      folderId: schema.sources.folderId,
+      pageCount: schema.sources.pageCount,
+      createdAt: schema.sources.createdAt,
+    })
+    .from(schema.sources)
+    .where(eq(schema.sources.userId, userId))
+    .orderBy(desc(schema.sources.createdAt));
+
+  return {
+    ...nav,
+    sources: sourceRows.map((s) => ({ ...s, createdAt: s.createdAt.toISOString() })),
+  };
+}
+
+export async function listStudioSidebar(userId: string | null, guestSlugs: string[] = []) {
+  const nav = await listWorkspaceNav(userId, guestSlugs);
+  return {
+    folders: nav.folders,
+    userPacks: nav.userPacks.length > 0 ? nav.userPacks : nav.guestPacks,
+    flagships: nav.flagships,
+  };
+}
+
+export interface StudyHubData {
+  hasPersonalData: boolean;
+  totalCards: number;
+  dueCards: number;
+  reviewedCards: number;
+  avgMastery: number;
+  dueItems: Array<
+    HydratedPack["reviewItems"][number] & {
+      packSlug: string;
+      packTitle: string;
+      packSubject: string;
+    }
+  >;
+  weakestConcepts: Array<{
+    conceptKey: string;
+    conceptLabel: string;
+    masteryPct: number;
+    packSlug: string;
+    packTitle: string;
+    itemCount: number;
+  }>;
+  packBreakdown: Array<{
+    slug: string;
+    title: string;
+    subject: string;
+    totalCards: number;
+    dueCards: number;
+    avgMastery: number;
+  }>;
+}
+
+export async function getStudyHubData(
+  userId: string | null,
+  guestSlugs: string[] = [],
+): Promise<StudyHubData> {
+  const nav = await listWorkspaceNav(userId, guestSlugs);
+  const ownedPacks = userId ? nav.userPacks : nav.guestPacks;
+  if (ownedPacks.length === 0) {
+    return {
+      hasPersonalData: false,
+      totalCards: 0,
+      dueCards: 0,
+      reviewedCards: 0,
+      avgMastery: 0,
+      dueItems: [],
+      weakestConcepts: [],
+      packBreakdown: [],
+    };
+  }
+
+  const hydrated = (
+    await Promise.all(
+      ownedPacks.slice(0, 12).map((p) => getHydratedPackBySlug(p.slug, userId, true)),
+    )
+  ).filter((p): p is HydratedPack => p !== null);
+
+  const nowMs = Date.now();
+  const dueItems: StudyHubData["dueItems"] = [];
+  const weakestConcepts: StudyHubData["weakestConcepts"] = [];
+  const packBreakdown: StudyHubData["packBreakdown"] = [];
+  let totalCards = 0;
+  let dueCards = 0;
+  let reviewedCards = 0;
+
+  for (const pack of hydrated) {
+    let packDue = 0;
+    for (const item of pack.reviewItems) {
+      totalCards += 1;
+      if (item.fsrs.reps > 0) reviewedCards += 1;
+      const isDue = new Date(item.fsrs.dueAt).getTime() <= nowMs;
+      if (isDue) {
+        dueCards += 1;
+        packDue += 1;
+      }
+      dueItems.push({
+        ...item,
+        packSlug: pack.slug,
+        packTitle: pack.title,
+        packSubject: pack.subject,
+      });
+    }
+
+    const packAvg =
+      pack.conceptMastery.length > 0
+        ? Math.round(
+            pack.conceptMastery.reduce((acc, c) => acc + c.masteryPct, 0) /
+              pack.conceptMastery.length,
+          )
+        : 0;
+
+    packBreakdown.push({
+      slug: pack.slug,
+      title: pack.title,
+      subject: pack.subject,
+      totalCards: pack.reviewItems.length,
+      dueCards: packDue,
+      avgMastery: packAvg,
+    });
+
+    for (const c of pack.conceptMastery) {
+      weakestConcepts.push({
+        conceptKey: c.conceptKey,
+        conceptLabel: c.conceptLabel,
+        masteryPct: c.masteryPct,
+        packSlug: pack.slug,
+        packTitle: pack.title,
+        itemCount: c.totalItems,
+      });
+    }
+  }
+
+  weakestConcepts.sort((a, b) => a.masteryPct - b.masteryPct);
+  const avgMastery =
+    weakestConcepts.length > 0
+      ? Math.round(
+          weakestConcepts.reduce((acc, c) => acc + c.masteryPct, 0) / weakestConcepts.length,
+        )
+      : 0;
+
+  return {
+    hasPersonalData: totalCards > 0,
+    totalCards,
+    dueCards,
+    reviewedCards,
+    avgMastery,
+    dueItems: dueItems.slice(0, 60),
+    weakestConcepts: weakestConcepts.slice(0, 12),
+    packBreakdown,
+  };
 }
 
 export async function getHydratedPackBySlug(
@@ -211,11 +454,13 @@ export async function getHydratedPackBySlug(
   let studyGuide: StudyGuideData | null = null;
   const interactiveLabs: InteractiveLabData[] = [];
   let problemSet: ProblemSetData | null = null;
+  let audioBriefing: AudioBriefingData | null = null;
 
   for (const a of artRows) {
     if (a.kind === "study_guide") studyGuide = a.contentJson as StudyGuideData;
     else if (a.kind === "interactive_lab") interactiveLabs.push(a.contentJson as InteractiveLabData);
     else if (a.kind === "problem_set") problemSet = a.contentJson as ProblemSetData;
+    else if (a.kind === "audio_briefing") audioBriefing = a.contentJson as AudioBriefingData;
   }
 
   const stateMap = new Map<string, FsrsState>();
@@ -281,6 +526,7 @@ export async function getHydratedPackBySlug(
     studyGuide,
     interactiveLabs,
     problemSet,
+    audioBriefing,
     reviewItems: hydratedReviewItems,
     conceptMastery,
     sourceChunks: chunkRows,

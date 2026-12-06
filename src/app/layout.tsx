@@ -24,23 +24,23 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AlignEd: Turn Course Readings Into Live Math Labs & Spaced Recall",
+  title: "AlignEd: Turn Anything You're Reading Into Active Study Tools",
   description:
-    "Drop a textbook PDF or paste lecture notes. AlignEd builds cited study guides, 60fps interactive models you can drag, step-by-step worked problems, and FSRS-5 review decks synced to your AI.",
+    "Drop a PDF, paste lecture notes, or link an article. Get cited study guides, visual concept maps, two-host audio seminars, Teach-It-Back coaching, practice exams, and flashcards in one workspace.",
   metadataBase: new URL("https://www.alnd.ai"),
   openGraph: {
-    title: "AlignEd: Turn Course Readings Into Live Math Labs & Spaced Recall",
+    title: "AlignEd: Turn Anything You're Reading Into Active Study Tools",
     description:
-      "Drag live economics, game theory, and ML optimization models with zero login, or turn your own readings into cited study systems.",
+      "Upload PDFs, notes, or readings from any subject. Build cited study guides, concept maps, audio seminars, Teach-It-Back coaching, and flashcards.",
     url: "https://www.alnd.ai",
     siteName: "AlignEd",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "AlignEd: Turn Course Readings Into Live Math Labs & Spaced Recall",
+    title: "AlignEd: Turn Anything You're Reading Into Active Study Tools",
     description:
-      "Drag live economics, game theory, and ML optimization models with zero login, or turn your own readings into cited study systems.",
+      "Upload PDFs, notes, or readings from any subject. Build cited study guides, concept maps, audio seminars, Teach-It-Back coaching, and flashcards.",
   },
 };
 
