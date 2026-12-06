@@ -13,7 +13,7 @@ import {
 import { hybridSearchChunks, resolveFolderContextChain } from "@/server/ai/ingest";
 import { getHydratedPackBySlug } from "@/server/packs";
 
-export const maxDuration = 120;
+export const maxDuration = 60;
 
 const chatRequestSchema = z.object({
   packSlug: z.string().min(1),

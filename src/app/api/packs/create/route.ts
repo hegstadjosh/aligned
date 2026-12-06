@@ -21,7 +21,7 @@ import {
 } from "@/server/ai/ingest";
 import { generateStudyPackFromChunks } from "@/server/ai/generator";
 
-export const maxDuration = 120;
+export const maxDuration = 60;
 
 const DATA_IMAGE_RE = /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
 
