@@ -158,6 +158,7 @@ export function StudioShell({
   const [byokProvider, setByokProvider] = useState<ByokProvider>("google");
   const [byokKey, setByokKey] = useState("");
   const [byokActive, setByokActive] = useState(false);
+  const [byokMsg, setByokMsg] = useState<string | null>(null);
 
   useEffect(() => {
     const saved = loadByok();
@@ -169,6 +170,32 @@ export function StudioShell({
     const savedTheme = window.localStorage.getItem("aligned_theme");
     if (savedTheme === "dark") setDark(true);
   }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+  }, [dark]);
+
+  useEffect(() => {
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (composeOpen) {
+        setComposeOpen(false);
+      } else if (drawer) {
+        setDrawer(null);
+      } else if (mobileRailOpen) {
+        setMobileRailOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onEscape);
+    return () => window.removeEventListener("keydown", onEscape);
+  }, [composeOpen, drawer, mobileRailOpen]);
+
+  useEffect(() => {
+    if (activeTab === "sources" && highlightedChunk !== null) {
+      const el = document.getElementById(`source-chunk-${highlightedChunk}`);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [activeTab, highlightedChunk]);
 
   useEffect(() => {
     if (drawer === "connect" && user) {
@@ -225,6 +252,29 @@ export function StudioShell({
         ? Math.round(concepts.reduce((acc, c) => acc + c.masteryPct, 0) / concepts.length)
         : 0;
     return { dueCount, avgMastery, concepts };
+  }, [initialPack, fsrsOverrides]);
+
+  // Merge local FSRS overrides back into review items so tab switching never wipes progress
+  const mergedReviewItems = useMemo(() => {
+    if (!initialPack) return [];
+    return initialPack.reviewItems.map((item) => {
+      const ov = fsrsOverrides[item.id];
+      if (!ov) return item;
+      return {
+        ...item,
+        fsrs: {
+          phase: ov.phase,
+          stability: ov.stability,
+          difficulty: ov.difficulty,
+          elapsedDays: ov.elapsedDays,
+          scheduledDays: ov.scheduledDays,
+          reps: ov.reps,
+          lapses: ov.lapses,
+          dueAt: ov.dueAt.toISOString(),
+          lastReviewedAt: ov.lastReviewedAt ? ov.lastReviewedAt.toISOString() : null,
+        },
+      };
+    });
   }, [initialPack, fsrsOverrides]);
 
   const jumpToCitation = (chunkIndex: number) => {
@@ -675,7 +725,7 @@ export function StudioShell({
         {/* Flagship Open Courses */}
         <div className="space-y-1.5">
           <p className="font-mono text-[10px] uppercase tracking-[0.14em] opacity-60">
-            Flagship Courses ($0)
+            Free Open Courses
           </p>
           {sidebar.flagships.map((p) => {
             const active = initialPack?.slug === p.slug;
@@ -721,7 +771,7 @@ export function StudioShell({
         >
           <span className="flex items-center gap-2 truncate">
             <User className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{user ? user.name : "Sign In / BYOK"}</span>
+            <span className="truncate">{user ? user.name : "Sign In / API Key"}</span>
           </span>
           {byokActive && (
             <span className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400">BYOK</span>
@@ -741,7 +791,7 @@ export function StudioShell({
 
         {/* Mobile Left Rail Drawer */}
         {mobileRailOpen && (
-          <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div role="dialog" aria-modal="true" aria-label="Course navigation" className="fixed inset-0 z-50 flex lg:hidden">
             <div className={`w-72 border-r border-current/10 ${surfaceCls}`}>{railContent}</div>
             <button
               type="button"
@@ -807,16 +857,20 @@ export function StudioShell({
                 <>
                   <button
                     type="button"
+                    aria-label={shareCopied ? "Share link copied" : "Share study pack"}
+                    title="Share study pack"
                     onClick={() => void handleCreateShare()}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-current/14 px-3 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                    className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-current/14 px-3 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5 sm:h-9"
                   >
                     {shareCopied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Share2 className="h-3.5 w-3.5" />}
                     <span className="hidden sm:inline">{shareCopied ? "Link Copied" : "Share"}</span>
                   </button>
                   <button
                     type="button"
+                    aria-label="Toggle Socratic Tutor"
+                    title="Toggle Socratic Tutor"
                     onClick={() => setDrawer(drawer === "tutor" ? null : "tutor")}
-                    className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition ${
+                    className={`inline-flex h-10 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition sm:h-9 ${
                       drawer === "tutor"
                         ? "bg-blue-700 text-white"
                         : "border border-current/14 hover:bg-black/5 dark:hover:bg-white/5"
@@ -829,8 +883,10 @@ export function StudioShell({
               )}
               <button
                 type="button"
+                aria-label="Connect AI via MCP"
+                title="Connect AI via MCP"
                 onClick={() => setDrawer(drawer === "connect" ? null : "connect")}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-current/14 px-3 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-current/14 px-3 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5 sm:h-9"
               >
                 <Terminal className="h-3.5 w-3.5" />
                 <span className="hidden md:inline">Connect AI</span>
@@ -859,11 +915,11 @@ export function StudioShell({
                 <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-current/10 pb-2.5">
                   {(
                     [
-                      { id: "lab" as StudioTab, label: "Interactive Lab", icon: FlaskConical, show: initialPack.interactiveLabs.length > 0 },
-                      { id: "guide" as StudioTab, label: "Cited Study Guide", icon: BookOpen, show: Boolean(initialPack.studyGuide) },
-                      { id: "problems" as StudioTab, label: "Worked Problems", icon: ListChecks, show: Boolean(initialPack.problemSet) },
-                      { id: "review" as StudioTab, label: `FSRS-5 Review (${masteryStats.dueCount})`, icon: Brain, show: initialPack.reviewItems.length > 0 },
-                      { id: "sources" as StudioTab, label: `Sources (${initialPack.sourceChunks.length})`, icon: FileText, show: true },
+                      { id: "lab" as StudioTab, label: "Interactive Lab", shortLabel: "Lab", icon: FlaskConical, show: initialPack.interactiveLabs.length > 0 },
+                      { id: "guide" as StudioTab, label: "Cited Study Guide", shortLabel: "Guide", icon: BookOpen, show: Boolean(initialPack.studyGuide) },
+                      { id: "problems" as StudioTab, label: "Worked Problems", shortLabel: "Problems", icon: ListChecks, show: Boolean(initialPack.problemSet) },
+                      { id: "review" as StudioTab, label: `Spaced Review (${masteryStats.dueCount})`, shortLabel: `Review (${masteryStats.dueCount})`, icon: Brain, show: initialPack.reviewItems.length > 0 },
+                      { id: "sources" as StudioTab, label: `Sources (${initialPack.sourceChunks.length})`, shortLabel: `Sources (${initialPack.sourceChunks.length})`, icon: FileText, show: true },
                     ] as const
                   )
                     .filter((t) => t.show)
@@ -875,14 +931,15 @@ export function StudioShell({
                           key={tab.id}
                           type="button"
                           onClick={() => setActiveTab(tab.id)}
-                          className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium transition ${
+                          className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition sm:px-3.5 ${
                             active
                               ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-950"
                               : "opacity-75 hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/5"
                           }`}
                         >
                           <Icon className="h-3.5 w-3.5" />
-                          {tab.label}
+                          <span className="sm:hidden">{tab.shortLabel}</span>
+                          <span className="hidden sm:inline">{tab.label}</span>
                         </button>
                       );
                     })}
@@ -977,8 +1034,9 @@ export function StudioShell({
 
                 {activeTab === "review" && (
                   <ReviewDeckView
-                    items={initialPack.reviewItems}
+                    items={mergedReviewItems}
                     conceptFilter={conceptFilter}
+                    enableKeyboardShortcuts={!drawer && !composeOpen && !mobileRailOpen}
                     onClearFilter={() => setConceptFilter(null)}
                     onReviewRecorded={(itemId, next) => {
                       setFsrsOverrides((prev) => ({ ...prev, [itemId]: next }));
@@ -988,16 +1046,28 @@ export function StudioShell({
 
                 {activeTab === "sources" && (
                   <div className="space-y-4">
-                    <p className="font-mono text-xs opacity-70">
-                      Every citation chip in the Study Guide, Problem Set, and Socratic Tutor maps
-                      directly to an indexed source passage below.
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-mono text-xs opacity-70">
+                        Every citation chip in the Study Guide, Problem Set, and Socratic Tutor maps
+                        directly to an indexed source passage below.
+                      </p>
+                      {highlightedChunk !== null && (
+                        <button
+                          type="button"
+                          onClick={() => setHighlightedChunk(null)}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-600/35 bg-blue-600/10 px-2.5 font-mono text-[11px] text-blue-700 dark:text-sky-300"
+                        >
+                          Showing cited passage [§{highlightedChunk + 1}] · Clear
+                        </button>
+                      )}
+                    </div>
                     <div className="divide-y divide-current/10 border-y border-current/10">
                       {initialPack.sourceChunks.map((chunk) => {
                         const isHit = highlightedChunk === chunk.chunkIndex;
                         return (
                           <div
                             key={chunk.id}
+                            id={`source-chunk-${chunk.chunkIndex}`}
                             className={`py-4 transition ${
                               isHit ? "bg-blue-600/10 px-3 ring-1 ring-blue-600/40" : ""
                             }`}
@@ -1039,6 +1109,15 @@ export function StudioShell({
               className="fixed inset-0 z-30 bg-black/35 backdrop-blur-[1px]"
             />
             <aside
+              role="dialog"
+              aria-modal="true"
+              aria-label={
+                drawer === "tutor"
+                  ? "Grounded Socratic Tutor"
+                  : drawer === "connect"
+                    ? "Connect Your AI (MCP)"
+                    : "Account, Quota and API Key"
+              }
               className={`fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col border-l border-current/12 shadow-2xl ${
                 dark ? "bg-[#0b0e14] text-[#f5f5f4]" : "bg-[#faf9f6] text-[#111318]"
               }`}
@@ -1421,7 +1500,7 @@ export function StudioShell({
                   <select
                     value={byokProvider}
                     onChange={(e) => setByokProvider(e.target.value as ByokProvider)}
-                    className="h-10 w-full rounded-lg border border-current/15 bg-transparent px-3 text-xs outline-none"
+                    className="h-10 w-full rounded-lg border border-current/15 bg-white px-3 text-xs text-[#111318] outline-none dark:bg-[#111622] dark:text-[#f5f5f4]"
                   >
                     <option value="google">Google Gemini (gemini-3.5-flash-lite)</option>
                     <option value="openai">OpenAI (gpt-4.1-mini)</option>
@@ -1430,10 +1509,18 @@ export function StudioShell({
                   <input
                     type="password"
                     value={byokKey}
-                    onChange={(e) => setByokKey(e.target.value)}
+                    onChange={(e) => {
+                      setByokKey(e.target.value);
+                      setByokMsg(null);
+                    }}
                     placeholder="Paste your API key..."
                     className="h-10 w-full rounded-lg border border-current/15 bg-transparent px-3 font-mono text-xs outline-none"
                   />
+                  {byokMsg && (
+                    <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                      {byokMsg}
+                    </p>
+                  )}
                   <div className="flex gap-2">
                     <button
                       type="button"
@@ -1441,9 +1528,12 @@ export function StudioShell({
                         if (byokKey.trim().length >= 16) {
                           saveByok({ provider: byokProvider, apiKey: byokKey.trim() });
                           setByokActive(true);
+                          setByokMsg("API key saved locally in this browser only.");
+                        } else {
+                          setByokMsg("Enter a valid API key (16+ characters).");
                         }
                       }}
-                      className="h-9 flex-1 rounded-lg bg-emerald-700 text-xs font-medium text-white hover:bg-emerald-800"
+                      className="h-10 flex-1 rounded-lg bg-emerald-700 text-xs font-medium text-white hover:bg-emerald-800"
                     >
                       Save Key Locally
                     </button>
@@ -1454,8 +1544,9 @@ export function StudioShell({
                           saveByok(null);
                           setByokKey("");
                           setByokActive(false);
+                          setByokMsg("Local API key cleared.");
                         }}
-                        className="h-9 rounded-lg border border-current/15 px-3 text-xs"
+                        className="h-10 rounded-lg border border-current/15 px-3 text-xs"
                       >
                         Clear
                       </button>
@@ -1471,8 +1562,17 @@ export function StudioShell({
 
       {/* New Study Pack Composer Modal (5s Paste | Browser PDF + Vision Figures | URL) */}
       {composeOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
-          <div className={`w-full max-w-2xl rounded-2xl border border-current/15 p-6 shadow-2xl ${surfaceCls}`}>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Create Grounded Study Pack"
+          onClick={() => setComposeOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-2xl rounded-2xl border border-current/15 p-6 shadow-2xl ${surfaceCls}`}
+          >
             <div className="flex items-center justify-between border-b border-current/10 pb-3.5">
               <div>
                 <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-blue-700 dark:text-sky-400">
@@ -1540,7 +1640,7 @@ export function StudioShell({
                     <select
                       value={composeFolderId}
                       onChange={(e) => setComposeFolderId(e.target.value)}
-                      className="h-10 w-full rounded-lg border border-current/15 bg-transparent px-3 text-sm outline-none"
+                      className="h-10 w-full rounded-lg border border-current/15 bg-white px-3 text-sm text-[#111318] outline-none dark:bg-[#111622] dark:text-[#f5f5f4]"
                     >
                       <option value="">No folder</option>
                       {folders.map((f) => (

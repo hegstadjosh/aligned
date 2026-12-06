@@ -58,19 +58,19 @@ export default async function HomePage() {
 
       <main>
         {/* Hero + Immediate Zero-Login Interactive Showcase */}
-        <section id="showcase" className="border-b border-black/10 py-10 sm:py-14">
+        <section id="showcase" className="border-b border-black/10 py-7 sm:py-10">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="grid gap-8 lg:grid-cols-[0.95fr_1.05fr] lg:items-end">
+            <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr] lg:items-end">
               <div>
                 <p className="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-[#1e40af]">
                   Interactive Quantitative Study Studio
                 </p>
-                <h1 className="mt-3 max-w-[18ch] text-[clamp(2.25rem,4.6vw,3.5rem)] leading-[1.04] font-semibold tracking-[-0.03em] text-[#111318]">
+                <h1 className="mt-2.5 max-w-[18ch] text-[clamp(2.1rem,4.2vw,3.25rem)] leading-[1.04] font-semibold tracking-[-0.03em] text-[#111318]">
                   Turn dense readings into interactive understanding.
                 </h1>
               </div>
 
-              <div className="space-y-5 lg:pb-1">
+              <div className="space-y-4 lg:pb-1">
                 <p className="max-w-[54ch] text-base leading-relaxed text-[#57534e]">
                   Paste a confusing paragraph or drop a textbook PDF. AlignEd turns course material
                   into cited study guides, live quantitative labs, Lead-and-Reveal worked problems,
@@ -96,7 +96,7 @@ export default async function HomePage() {
             </div>
 
             {/* Live Actionable Preview Stage */}
-            <div className="mt-10 border-t border-black/10 pt-8">
+            <div className="mt-6 border-t border-black/10 pt-5">
               <LandingInteractiveHero packs={flagshipPacks} />
             </div>
           </div>

@@ -22,7 +22,9 @@ export async function DELETE(req: Request) {
   if (!user) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   const url = new URL(req.url);
   const id = url.searchParams.get("id");
-  if (!id) return NextResponse.json({ error: "Missing agent token id." }, { status: 400 });
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) {
+    return NextResponse.json({ error: "Invalid agent token id." }, { status: 400 });
+  }
   const ok = await revokeUserAgent(user.id, id);
   return NextResponse.json({ ok });
 }

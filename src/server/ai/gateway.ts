@@ -11,9 +11,9 @@ export const FREE_TIER_MAX_PACKS = 3;
 export const FREE_TIER_MAX_TUTOR_TURNS = 30;
 export const IP_HOURLY_PACK_LIMIT = 18;
 export const IP_HOURLY_TURN_LIMIT = 120;
+export const IP_HOURLY_BYOK_LIMIT = 60;
 
 // Pricing in microdollars per 1M tokens (1,000,000 microdollars = $1.00)
-// Gemini 2.5 Flash: $0.15/1M input, $0.60/1M output (conservative 2x safety buffer applied on estimate)
 const MODEL_PRICING_MICRO_PER_1M: Record<string, { input: number; output: number }> = {
   "gemini-3.5-flash": { input: 200_000, output: 800_000 },
   "gemini-3.5-flash-lite": { input: 150_000, output: 600_000 },
@@ -54,13 +54,11 @@ export function extractByokFromRequest(req: Request): ByokCredentials | null {
 }
 
 export function hashClientIp(req: Request): string {
-  const fwd =
-    req.headers.get("x-vercel-forwarded-for") ||
-    req.headers.get("x-forwarded-for") ||
-    req.headers.get("x-real-ip") ||
-    "local";
-  const firstIp = fwd.split(",")[0]?.trim() || "local";
-  return createHash("sha256").update(`aligned-ip-v1:${firstIp}`).digest("hex").slice(0, 24);
+  // Prefer Vercel's platform-verified header; fall back to rightmost hop of X-Forwarded-For
+  const vercelIp = req.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+  const fwdParts = req.headers.get("x-forwarded-for")?.split(",").map((s) => s.trim()).filter(Boolean);
+  const ip = vercelIp || fwdParts?.[fwdParts.length - 1] || req.headers.get("x-real-ip")?.trim() || "local";
+  return createHash("sha256").update(`aligned-ip-v1:${ip}`).digest("hex").slice(0, 24);
 }
 
 export function estimateCostMicrodollars(
@@ -118,9 +116,18 @@ export function googleThinkingOptions(
   };
 }
 
+/**
+ * Strictly isolates BYOK requests from the server's Google API key:
+ * when a BYOK header is supplied with OpenAI/Anthropic, returns null so callers
+ * rely on Postgres BM25 full-text search instead of burning server Google embeddings.
+ */
 export function getEmbeddingModel(byok: ByokCredentials | null) {
-  const apiKey =
-    byok?.provider === "google" ? byok.apiKey : process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+  if (byok) {
+    if (byok.provider !== "google") return null;
+    const google = createGoogleGenerativeAI({ apiKey: byok.apiKey });
+    return google.textEmbeddingModel("gemini-embedding-001");
+  }
+  const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
   if (!apiKey) return null;
   const google = createGoogleGenerativeAI({ apiKey });
   return google.textEmbeddingModel("gemini-embedding-001");
@@ -133,6 +140,8 @@ export interface SpendReservation {
   ipHash: string;
   operation: string;
   modelName: string;
+  quotaIncremented: "pack" | "turn" | null;
+  settled: boolean;
 }
 
 export async function enforceAndReserveSpend(params: {
@@ -147,7 +156,24 @@ export async function enforceAndReserveSpend(params: {
   byok: ByokCredentials | null;
   bucket?: "public" | "dev_seed";
 }): Promise<SpendReservation> {
+  const db = getDb();
+
   if (params.byok) {
+    // Still enforce an IP hourly abuse cap even on BYOK requests
+    const byokRows = await db.execute<{ cnt: number }>(sql`
+      SELECT count(*)::int AS cnt
+      FROM aligned_v2.usage_ledger
+      WHERE ip_hash = ${params.ipHash}
+        AND bucket = 'byok'
+        AND created_at > now() - interval '1 hour'
+    `);
+    if (Number(byokRows[0]?.cnt ?? 0) >= IP_HOURLY_BYOK_LIMIT) {
+      throw new SpendGuardError(
+        "RATE_LIMITED",
+        "Hourly request limit reached on this network. Please try again shortly.",
+        429,
+      );
+    }
     return {
       bucket: "byok",
       reservedMicrodollars: 0,
@@ -155,55 +181,74 @@ export async function enforceAndReserveSpend(params: {
       ipHash: params.ipHash,
       operation: params.operation,
       modelName: `byok:${params.byok.provider}`,
+      quotaIncremented: null,
+      settled: false,
     };
   }
 
-  const db = getDb();
   const bucket = params.bucket ?? "public";
 
   if (bucket === "public") {
     if (!params.userId) {
       throw new SpendGuardError(
         "AUTH_REQUIRED",
-        "Sign in with Google or email to run AI generation, or add your own API key in BYOK settings.",
+        "Sign in with Google or email to run AI generation, or add your own API key in API Key Settings.",
         401,
       );
     }
 
-    if (params.tier !== "vip") {
-      if (params.kind === "pack" && params.packsGenerated >= FREE_TIER_MAX_PACKS) {
-        throw new SpendGuardError(
-          "QUOTA_EXCEEDED",
-          `You have used all ${FREE_TIER_MAX_PACKS} free Study Pack generations. Paste your own Gemini, OpenAI, or Anthropic key in BYOK Settings to keep generating with zero limits.`,
-          429,
-        );
-      }
-      if (params.kind === "turn" && params.tutorTurnsUsed >= FREE_TIER_MAX_TUTOR_TURNS) {
-        throw new SpendGuardError(
-          "QUOTA_EXCEEDED",
-          `You have used all ${FREE_TIER_MAX_TUTOR_TURNS} free tutor and rubric grading turns. Add a browser-only API key in BYOK Settings for unlimited turns.`,
-          429,
-        );
-      }
-    }
-
-    // Shared-NAT safe hourly burst check per hashed IP
+    // Shared-NAT safe hourly burst check per hashed IP across public operations
     const hourlyLimit = params.kind === "pack" ? IP_HOURLY_PACK_LIMIT : IP_HOURLY_TURN_LIMIT;
     const recentRows = await db.execute<{ cnt: number }>(sql`
       SELECT count(*)::int AS cnt
       FROM aligned_v2.usage_ledger
       WHERE ip_hash = ${params.ipHash}
         AND bucket = 'public'
-        AND operation = ${params.operation}
         AND created_at > now() - interval '1 hour'
     `);
     const cnt = Number(recentRows[0]?.cnt ?? 0);
     if (cnt >= hourlyLimit) {
       throw new SpendGuardError(
         "RATE_LIMITED",
-        "Hourly network burst limit reached on this connection. Try again shortly or add your own browser API key in BYOK Settings.",
+        "Hourly network burst limit reached on this connection. Try again shortly or add your own browser API key.",
         429,
       );
+    }
+
+    // Atomic quota check-and-increment in Postgres (eliminates TOCTOU race condition)
+    let quotaIncremented: "pack" | "turn" | null = null;
+    if (params.kind === "pack") {
+      const claimed = await db.execute<{ id: string }>(sql`
+        UPDATE aligned_v2.users
+        SET packs_generated = packs_generated + 1
+        WHERE id = ${params.userId}::uuid
+          AND (tier = 'vip' OR packs_generated < ${FREE_TIER_MAX_PACKS})
+        RETURNING id
+      `);
+      if (claimed.length === 0) {
+        throw new SpendGuardError(
+          "QUOTA_EXCEEDED",
+          `You have used all ${FREE_TIER_MAX_PACKS} free Study Pack generations. Paste your own Gemini, OpenAI, or Anthropic key in API Key Settings for unlimited packs.`,
+          429,
+        );
+      }
+      quotaIncremented = "pack";
+    } else if (params.kind === "turn" || params.kind === "vision") {
+      const claimed = await db.execute<{ id: string }>(sql`
+        UPDATE aligned_v2.users
+        SET tutor_turns_used = tutor_turns_used + 1
+        WHERE id = ${params.userId}::uuid
+          AND (tier = 'vip' OR tutor_turns_used < ${FREE_TIER_MAX_TUTOR_TURNS})
+        RETURNING id
+      `);
+      if (claimed.length === 0) {
+        throw new SpendGuardError(
+          "QUOTA_EXCEEDED",
+          `You have used all ${FREE_TIER_MAX_TUTOR_TURNS} free tutor, grading, and diagram turns. Add a browser-only API key in Settings for unlimited turns.`,
+          429,
+        );
+      }
+      quotaIncremented = "turn";
     }
 
     const est = Math.max(100, Math.ceil(params.estimatedMicrodollars));
@@ -217,9 +262,23 @@ export async function enforceAndReserveSpend(params: {
     `);
 
     if (reserved.length === 0) {
+      // Refund user counter since global cap blocked execution
+      if (quotaIncremented === "pack") {
+        await db.execute(sql`
+          UPDATE aligned_v2.users
+          SET packs_generated = GREATEST(0, packs_generated - 1)
+          WHERE id = ${params.userId}::uuid
+        `);
+      } else if (quotaIncremented === "turn") {
+        await db.execute(sql`
+          UPDATE aligned_v2.users
+          SET tutor_turns_used = GREATEST(0, tutor_turns_used - 1)
+          WHERE id = ${params.userId}::uuid
+        `);
+      }
       throw new SpendGuardError(
         "GLOBAL_CAP_REACHED",
-        "AlignEd's public free AI pool has reached its hard safety cap. All flagship courses remain free, and you can paste your own Gemini, OpenAI, or Anthropic key in BYOK Settings for unlimited generation.",
+        "AlignEd's public free AI pool has reached its hard safety cap. All flagship courses remain free, and you can paste your own Gemini, OpenAI, or Anthropic key in API Key Settings for unlimited generation.",
         503,
       );
     }
@@ -230,7 +289,9 @@ export async function enforceAndReserveSpend(params: {
       userId: params.userId,
       ipHash: params.ipHash,
       operation: params.operation,
-      modelName: "gemini-3.5-flash",
+      modelName: "gemini-3.5-flash-lite",
+      quotaIncremented,
+      settled: false,
     };
   }
 
@@ -245,11 +306,7 @@ export async function enforceAndReserveSpend(params: {
     RETURNING id
   `);
   if (reserved.length === 0) {
-    throw new SpendGuardError(
-      "GLOBAL_CAP_REACHED",
-      "Dev/seed hard API cap reached ($3.00).",
-      503,
-    );
+    throw new SpendGuardError("GLOBAL_CAP_REACHED", "Dev/seed hard API cap reached ($3.00).", 503);
   }
   return {
     bucket: "dev_seed",
@@ -257,7 +314,9 @@ export async function enforceAndReserveSpend(params: {
     userId: params.userId,
     ipHash: params.ipHash,
     operation: params.operation,
-    modelName: "gemini-3.5-flash",
+    modelName: "gemini-3.5-flash-lite",
+    quotaIncremented: null,
+    settled: false,
   };
 }
 
@@ -270,6 +329,10 @@ export async function settleSpend(
     succeeded: boolean;
   },
 ): Promise<number> {
+  // Strictly idempotent per reservation object
+  if (reservation.settled) return 0;
+  reservation.settled = true;
+
   const db = getDb();
   const modelName = usage.modelName ?? reservation.modelName;
 
@@ -285,6 +348,23 @@ export async function settleSpend(
       costMicrodollars: 0,
     });
     return 0;
+  }
+
+  // Refund atomic user counter if operation failed before producing a result
+  if (!usage.succeeded && reservation.userId && reservation.quotaIncremented) {
+    if (reservation.quotaIncremented === "pack") {
+      await db.execute(sql`
+        UPDATE aligned_v2.users
+        SET packs_generated = GREATEST(0, packs_generated - 1)
+        WHERE id = ${reservation.userId}::uuid
+      `);
+    } else if (reservation.quotaIncremented === "turn") {
+      await db.execute(sql`
+        UPDATE aligned_v2.users
+        SET tutor_turns_used = GREATEST(0, tutor_turns_used - 1)
+        WHERE id = ${reservation.userId}::uuid
+      `);
+    }
   }
 
   const actual = usage.succeeded

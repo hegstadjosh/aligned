@@ -102,7 +102,7 @@ export function FunctionExplorerLab({ data }: { data: FunctionExplorerLabData })
               <button
                 type="button"
                 onClick={takeGradientStep}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 font-mono text-xs text-emerald-300 transition hover:bg-emerald-500/25"
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 font-mono text-xs text-emerald-300 transition hover:bg-emerald-500/25 sm:h-8"
               >
                 <Play className="h-3 w-3" />
                 Step Gradient
@@ -111,11 +111,15 @@ export function FunctionExplorerLab({ data }: { data: FunctionExplorerLabData })
             <button
               type="button"
               onClick={() => {
-                setA(data.initialA);
-                setB(data.initialB);
-                setProbeX(data.initialProbeX);
+                setA(Number.isFinite(data.initialA) ? data.initialA : 1);
+                setB(Number.isFinite(data.initialB) ? data.initialB : 1);
+                setProbeX(
+                  Number.isFinite(data.initialProbeX)
+                    ? Math.max(xMin + 0.2, Math.min(xMax - 0.2, data.initialProbeX))
+                    : (xMin + xMax) / 2,
+                );
               }}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/12 bg-white/5 px-3 font-mono text-xs text-neutral-300 hover:bg-white/10"
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-white/12 bg-white/5 px-3 font-mono text-xs text-neutral-300 hover:bg-white/10 sm:h-8"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Reset
@@ -272,15 +276,16 @@ export function FunctionExplorerLab({ data }: { data: FunctionExplorerLabData })
               <button
                 key={idx}
                 type="button"
+                disabled={revealed}
                 onClick={() => setPickedOption(idx)}
                 className={`flex items-start gap-2 rounded-lg border px-3 py-2.5 text-left text-xs transition ${
                   !revealed
                     ? "border-current/15 hover:border-blue-600/60"
                     : correct
-                      ? "border-emerald-600 bg-emerald-500/12 font-medium"
+                      ? "cursor-default border-emerald-600 bg-emerald-500/12 font-medium"
                       : picked
-                        ? "border-rose-500 bg-rose-500/12"
-                        : "border-current/10 opacity-60"
+                        ? "cursor-default border-rose-500 bg-rose-500/12"
+                        : "cursor-default border-current/10 opacity-60"
                 }`}
               >
                 {revealed && correct && (

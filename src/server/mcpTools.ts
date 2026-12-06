@@ -13,6 +13,7 @@ import {
   resolveFolderContextChain,
 } from "@/server/ai/ingest";
 import { generateStudyPackFromChunks } from "@/server/ai/generator";
+import { enforceAndReserveSpend, settleSpend, SpendGuardError } from "@/server/ai/gateway";
 import {
   computeConceptMastery,
   createInitialFsrsState,
@@ -181,86 +182,121 @@ export function registerAlignedMcpTools(server: McpServer, getCtx: () => McpCtx)
         }
       }
 
-      const [source] = await db
-        .insert(schema.sources)
-        .values({
+      let reservation;
+      try {
+        reservation = await enforceAndReserveSpend({
           userId: user.id,
-          folderId: resolvedFolderId,
-          title: title.trim(),
-          kind: "paste",
-          rawText: text,
-          pageCount: 1,
-          fileHash: hashSourceText(text),
-        })
-        .returning();
-      if (!source) return textResult({ error: "Failed to store source." });
+          tier: user.tier,
+          packsGenerated: user.packsGenerated,
+          tutorTurnsUsed: user.tutorTurnsUsed,
+          ipHash,
+          kind: "pack",
+          operation: "mcp_create_pack",
+          estimatedMicrodollars: 35_000,
+          byok: null,
+        });
+      } catch (err) {
+        if (err instanceof SpendGuardError) {
+          return textResult({ error: err.message, code: err.code });
+        }
+        throw err;
+      }
 
-      const slugBase =
-        title
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-|-$/g, "")
-          .slice(0, 40) || "pack";
-      const slug = `${slugBase}-${randomBytes(3).toString("hex")}`;
+      try {
+        const [source] = await db
+          .insert(schema.sources)
+          .values({
+            userId: user.id,
+            folderId: resolvedFolderId,
+            title: title.trim(),
+            kind: "paste",
+            rawText: text,
+            pageCount: 1,
+            fileHash: hashSourceText(text),
+          })
+          .returning();
+        if (!source) {
+          await settleSpend(reservation, { inputTokens: 0, outputTokens: 0, succeeded: false });
+          return textResult({ error: "Failed to store source." });
+        }
 
-      const [pack] = await db
-        .insert(schema.packs)
-        .values({
-          userId: user.id,
-          folderId: resolvedFolderId,
-          sourceId: source.id,
-          slug,
-          title: title.trim(),
-          status: "extracting",
-          progressStep: "Indexing passages",
-          progressPct: 20,
-        })
-        .returning();
-      if (!pack) return textResult({ error: "Failed to create pack." });
+        const slugBase =
+          title
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-|-$/g, "")
+            .slice(0, 40) || "pack";
+        const slug = `${slugBase}-${randomBytes(3).toString("hex")}`;
 
-      const embeddings = await embedChunksBatch(chunks, null);
-      const insertedChunks = await db
-        .insert(schema.sourceChunks)
-        .values(
-          chunks.map((c, idx) => ({
+        const [pack] = await db
+          .insert(schema.packs)
+          .values({
+            userId: user.id,
+            folderId: resolvedFolderId,
             sourceId: source.id,
+            slug,
+            title: title.trim(),
+            status: "extracting",
+            progressStep: "Indexing passages",
+            progressPct: 20,
+          })
+          .returning();
+        if (!pack) {
+          await settleSpend(reservation, { inputTokens: 0, outputTokens: 0, succeeded: false });
+          return textResult({ error: "Failed to create pack." });
+        }
+
+        const embeddings = await embedChunksBatch(chunks, null);
+        const insertedChunks = await db
+          .insert(schema.sourceChunks)
+          .values(
+            chunks.map((c, idx) => ({
+              sourceId: source.id,
+              pageNumber: c.pageNumber,
+              chunkIndex: c.chunkIndex,
+              heading: c.heading,
+              content: c.content,
+              embedding: embeddings[idx] ?? null,
+            })),
+          )
+          .returning();
+
+        const bundle = await generateStudyPackFromChunks({
+          packId: pack.id,
+          userId: user.id,
+          tier: user.tier,
+          packsGenerated: user.packsGenerated,
+          tutorTurnsUsed: user.tutorTurnsUsed,
+          ipHash,
+          title: title.trim(),
+          chunks: insertedChunks.map((c) => ({
+            id: c.id,
             pageNumber: c.pageNumber,
             chunkIndex: c.chunkIndex,
             heading: c.heading,
             content: c.content,
-            embedding: embeddings[idx] ?? null,
           })),
-        )
-        .returning();
+          figureLabels: [],
+          folderContextText,
+          byok: null,
+          preReservation: reservation,
+        });
 
-      const bundle = await generateStudyPackFromChunks({
-        packId: pack.id,
-        userId: user.id,
-        tier: user.tier,
-        packsGenerated: user.packsGenerated,
-        tutorTurnsUsed: user.tutorTurnsUsed,
-        ipHash,
-        title: title.trim(),
-        chunks: insertedChunks.map((c) => ({
-          id: c.id,
-          pageNumber: c.pageNumber,
-          chunkIndex: c.chunkIndex,
-          heading: c.heading,
-          content: c.content,
-        })),
-        figureLabels: [],
-        folderContextText,
-        byok: null,
-      });
-
-      return textResult({
-        slug,
-        url: `${origin}/pack/${slug}`,
-        title: bundle.title,
-        labType: bundle.interactiveLab.type,
-        problems: bundle.problemSet.problems.length,
-        reviewItems: bundle.reviewItems.length,
-      });
+        return textResult({
+          slug,
+          url: `${origin}/pack/${slug}`,
+          title: bundle.title,
+          labType: bundle.interactiveLab.type,
+          problems: bundle.problemSet.problems.length,
+          reviewItems: bundle.reviewItems.length,
+        });
+      } catch (err) {
+        await settleSpend(reservation, { inputTokens: 0, outputTokens: 0, succeeded: false });
+        if (err instanceof SpendGuardError) {
+          return textResult({ error: err.message, code: err.code });
+        }
+        return textResult({ error: "Failed to generate study pack." });
+      }
     },
   );
 
@@ -322,12 +358,24 @@ export function registerAlignedMcpTools(server: McpServer, getCtx: () => McpCtx)
     async ({ reviewItemId, rating }) => {
       const { user } = getCtx();
       const db = getDb();
-      const [item] = await db
-        .select()
+      const [row] = await db
+        .select({
+          item: schema.reviewItems,
+          packUserId: schema.packs.userId,
+          packIsPublic: schema.packs.isPublic,
+          packIsFlagship: schema.packs.isFlagship,
+        })
         .from(schema.reviewItems)
+        .innerJoin(schema.packs, eq(schema.reviewItems.packId, schema.packs.id))
         .where(eq(schema.reviewItems.id, reviewItemId))
         .limit(1);
-      if (!item) return textResult({ error: "Review item not found." });
+      if (
+        !row ||
+        (!row.packIsFlagship && !row.packIsPublic && row.packUserId !== user.id)
+      ) {
+        return textResult({ error: "Review item not found." });
+      }
+      const item = row.item;
 
       const now = new Date();
       const [existing] = await db

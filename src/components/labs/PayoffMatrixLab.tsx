@@ -102,7 +102,7 @@ export function PayoffMatrixLab({ data }: { data: PayoffMatrixLabData }) {
             <button
               type="button"
               onClick={() => setShowBestResponses((v) => !v)}
-              className={`h-8 rounded-lg border px-3 font-mono text-xs transition ${
+              className={`h-10 rounded-lg border px-3 font-mono text-xs transition sm:h-8 ${
                 showBestResponses
                   ? "border-sky-400/50 bg-sky-400/15 text-sky-200"
                   : "border-white/12 bg-white/5 text-neutral-400"
@@ -113,7 +113,7 @@ export function PayoffMatrixLab({ data }: { data: PayoffMatrixLabData }) {
             <button
               type="button"
               onClick={() => setParam(data.slider.initial)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/12 bg-white/5 px-3 font-mono text-xs text-neutral-300 hover:bg-white/10"
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-white/12 bg-white/5 px-3 font-mono text-xs text-neutral-300 hover:bg-white/10 sm:h-8"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Reset
@@ -269,15 +269,16 @@ export function PayoffMatrixLab({ data }: { data: PayoffMatrixLabData }) {
               <button
                 key={idx}
                 type="button"
+                disabled={revealed}
                 onClick={() => setPickedOption(idx)}
                 className={`flex items-start gap-2 rounded-lg border px-3 py-2.5 text-left text-xs transition ${
                   !revealed
                     ? "border-current/15 hover:border-blue-600/60"
                     : correct
-                      ? "border-emerald-600 bg-emerald-500/12 font-medium"
+                      ? "cursor-default border-emerald-600 bg-emerald-500/12 font-medium"
                       : picked
-                        ? "border-rose-500 bg-rose-500/12"
-                        : "border-current/10 opacity-60"
+                        ? "cursor-default border-rose-500 bg-rose-500/12"
+                        : "cursor-default border-current/10 opacity-60"
                 }`}
               >
                 {revealed && correct && (

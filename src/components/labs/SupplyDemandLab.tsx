@@ -38,7 +38,6 @@ export function SupplyDemandLab({ data }: { data: SupplyDemandLabData }) {
       pSeller = Math.max(0, priceCap - tax);
     }
 
-    const cs = 0.5 * (a - pBuyer) * qActual + (bindingCap ? (a - b * qActual - pBuyer) * qActual : 0);
     const csExact = bindingCap
       ? 0.5 * ((a - pBuyer) + (a - b * qActual - pBuyer)) * qActual
       : 0.5 * Math.max(0, a - pBuyer) * qActual;
@@ -111,7 +110,7 @@ export function SupplyDemandLab({ data }: { data: SupplyDemandLabData }) {
           <button
             type="button"
             onClick={reset}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/12 bg-white/5 px-3 font-mono text-xs text-neutral-300 transition hover:bg-white/10 hover:text-white"
+            className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-white/12 bg-white/5 px-3 font-mono text-xs text-neutral-300 transition hover:bg-white/10 hover:text-white sm:h-8"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Reset
@@ -135,10 +134,10 @@ export function SupplyDemandLab({ data }: { data: SupplyDemandLabData }) {
                   <g key={t}>
                     <line x1={gx} y1={padT} x2={gx} y2={padT + plotH} stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
                     <line x1={padL} y1={gy} x2={padL + plotW} y2={gy} stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
-                    <text x={gx} y={H - 22} fill="#71717a" fontSize="10" fontFamily="monospace" textAnchor="middle">
+                    <text x={gx} y={H - 22} fill="#a1a1aa" fontSize="11" fontFamily="monospace" textAnchor="middle">
                       {Math.round(t * maxQ)}
                     </text>
-                    <text x={padL - 8} y={gy + 3} fill="#71717a" fontSize="10" fontFamily="monospace" textAnchor="end">
+                    <text x={padL - 8} y={gy + 3} fill="#a1a1aa" fontSize="11" fontFamily="monospace" textAnchor="end">
                       ${Math.round(t * maxP)}
                     </text>
                   </g>
@@ -225,11 +224,13 @@ export function SupplyDemandLab({ data }: { data: SupplyDemandLabData }) {
                     strokeDasharray="6 4"
                   />
                   <text
-                    x={sx(supplyTaxEndQ) - 34}
-                    y={sy(supplyTaxEndP) + 14}
+                    x={sx(supplyTaxEndQ) - 6}
+                    y={sy(supplyTaxEndP) - 8}
                     fill="#F59E0B"
-                    fontSize="10"
+                    fontSize="11"
                     fontFamily="monospace"
+                    fontWeight="600"
+                    textAnchor="end"
                   >
                     S+t
                   </text>
@@ -371,7 +372,7 @@ export function SupplyDemandLab({ data }: { data: SupplyDemandLabData }) {
               </div>
 
               <div className="border-t border-white/10 pt-3">
-                <label className="flex cursor-pointer items-center justify-between font-mono text-xs text-neutral-300">
+                <label className="flex min-h-[40px] cursor-pointer items-center justify-between py-1.5 font-mono text-xs text-neutral-300">
                   <span>Price Ceiling Cap</span>
                   <input
                     type="checkbox"
@@ -458,15 +459,16 @@ export function SupplyDemandLab({ data }: { data: SupplyDemandLabData }) {
               <button
                 key={idx}
                 type="button"
+                disabled={revealed}
                 onClick={() => setPickedOption(idx)}
                 className={`flex items-start gap-2 rounded-lg border px-3 py-2.5 text-left text-xs transition ${
                   !revealed
                     ? "border-current/15 hover:border-blue-600/60"
                     : correct
-                      ? "border-emerald-600 bg-emerald-500/12 font-medium"
+                      ? "cursor-default border-emerald-600 bg-emerald-500/12 font-medium"
                       : picked
-                        ? "border-rose-500 bg-rose-500/12"
-                        : "border-current/10 opacity-60"
+                        ? "cursor-default border-rose-500 bg-rose-500/12"
+                        : "cursor-default border-current/10 opacity-60"
                 }`}
               >
                 {revealed && correct && (

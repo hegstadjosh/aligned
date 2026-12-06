@@ -23,15 +23,25 @@ export async function POST(req: Request) {
   }
 
   const db = getDb();
-  const [item] = await db
-    .select()
+  const [row] = await db
+    .select({
+      item: schema.reviewItems,
+      packUserId: schema.packs.userId,
+      packIsPublic: schema.packs.isPublic,
+      packIsFlagship: schema.packs.isFlagship,
+    })
     .from(schema.reviewItems)
+    .innerJoin(schema.packs, eq(schema.reviewItems.packId, schema.packs.id))
     .where(eq(schema.reviewItems.id, parsed.data.reviewItemId))
     .limit(1);
 
-  if (!item) {
+  if (
+    !row ||
+    (!row.packIsFlagship && !row.packIsPublic && (!user || row.packUserId !== user.id))
+  ) {
     return NextResponse.json({ error: "Review item not found." }, { status: 404 });
   }
+  const item = row.item;
 
   const now = new Date();
 

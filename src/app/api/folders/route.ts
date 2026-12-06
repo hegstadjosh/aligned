@@ -82,6 +82,9 @@ export async function PATCH(req: Request) {
   const updates: Partial<typeof schema.folders.$inferInsert> = {};
   if (parsed.data.name !== undefined) updates.name = parsed.data.name.trim();
   if (parsed.data.contextNote !== undefined) updates.contextNote = parsed.data.contextNote.trim();
+  if (Object.keys(updates).length === 0) {
+    return NextResponse.json({ error: "Provide name or contextNote to update." }, { status: 400 });
+  }
 
   const [updated] = await db
     .update(schema.folders)

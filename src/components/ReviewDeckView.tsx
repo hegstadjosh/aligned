@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, RotateCcw, Sparkles } from "lucide-react";
+import { CheckCircle2, RotateCcw, Sparkles, XCircle } from "lucide-react";
 import {
   createInitialFsrsState,
   type FsrsPhase,
@@ -46,14 +46,31 @@ function toFsrsState(raw: ReviewDeckItem["fsrs"]): FsrsState {
   };
 }
 
+function normalizeClozeAnswer(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^\$+|\$+$/g, "")
+    .replace(/\s+/g, " ");
+}
+
+const PHASE_LABEL: Record<FsrsPhase, string> = {
+  new: "New",
+  learning: "Learning",
+  review: "Review",
+  relearning: "Relearning",
+};
+
 export function ReviewDeckView({
   items,
   conceptFilter,
+  enableKeyboardShortcuts = true,
   onClearFilter,
   onReviewRecorded,
 }: {
   items: ReviewDeckItem[];
   conceptFilter?: string | null;
+  enableKeyboardShortcuts?: boolean;
   onClearFilter?: () => void;
   onReviewRecorded?: (itemId: string, next: FsrsState) => void;
 }) {
@@ -64,10 +81,23 @@ export function ReviewDeckView({
   const [clozeInput, setClozeInput] = useState("");
   const [sessionReviewed, setSessionReviewed] = useState(0);
 
+  // Reset card state cleanly whenever concept filter changes
+  useEffect(() => {
+    setIndex(0);
+    setRevealed(false);
+    setMcqChoice(null);
+    setClozeInput("");
+  }, [conceptFilter]);
+
   const filtered = useMemo(() => {
     const base = conceptFilter ? items.filter((i) => i.conceptKey === conceptFilter) : items;
-    return base;
-  }, [items, conceptFilter]);
+    const nowMs = Date.now();
+    return [...base].sort((a, b) => {
+      const aDue = (localStates[a.id]?.dueAt.getTime() ?? new Date(a.fsrs.dueAt).getTime()) <= nowMs ? 0 : 1;
+      const bDue = (localStates[b.id]?.dueAt.getTime() ?? new Date(b.fsrs.dueAt).getTime()) <= nowMs ? 0 : 1;
+      return aDue - bDue;
+    });
+  }, [items, conceptFilter, localStates]);
 
   const current = filtered[index % Math.max(1, filtered.length)];
 
@@ -77,6 +107,16 @@ export function ReviewDeckView({
   }, [current, localStates]);
 
   const intervals = useMemo(() => previewIntervals(currentState), [currentState]);
+
+  const clozeMatched = useMemo(() => {
+    if (!current || current.prompt.kind !== "cloze") return false;
+    const got = normalizeClozeAnswer(clozeInput);
+    if (!got) return false;
+    const targets = [current.prompt.answer, ...(current.prompt.acceptableAliases ?? [])].map(
+      normalizeClozeAnswer,
+    );
+    return targets.includes(got);
+  }, [current, clozeInput]);
 
   const rate = useCallback(
     async (rating: FsrsRating) => {
@@ -105,10 +145,16 @@ export function ReviewDeckView({
   );
 
   useEffect(() => {
+    if (!enableKeyboardShortcuts) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
       if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        target instanceof HTMLButtonElement ||
+        target?.closest?.("button, a, [role='button']")
       ) {
         return;
       }
@@ -122,12 +168,21 @@ export function ReviewDeckView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [revealed, rate]);
+  }, [enableKeyboardShortcuts, revealed, rate]);
 
   if (!current) {
     return (
-      <div className="rounded-xl border border-current/12 p-8 text-center text-sm opacity-75">
-        No review items available in this pack yet.
+      <div className="space-y-3 rounded-xl border border-current/12 p-8 text-center text-sm opacity-80">
+        <p>No review items available for this filter.</p>
+        {conceptFilter && onClearFilter && (
+          <button
+            type="button"
+            onClick={onClearFilter}
+            className="inline-flex h-10 items-center rounded-lg border border-current/18 px-4 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+          >
+            Show all cards
+          </button>
+        )}
       </div>
     );
   }
@@ -145,7 +200,7 @@ export function ReviewDeckView({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-current/12 pb-3 font-mono text-xs">
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="uppercase tracking-[0.12em] text-blue-700 dark:text-sky-400">
-            FSRS-5 Multi-Type Queue
+            Spaced Review · FSRS-5
           </span>
           <span className="opacity-45">·</span>
           <span className="tabular-nums opacity-75">
@@ -161,7 +216,7 @@ export function ReviewDeckView({
             <button
               type="button"
               onClick={onClearFilter}
-              className="rounded border border-blue-600/35 bg-blue-600/10 px-2.5 py-1 text-[11px] text-blue-700 dark:text-sky-300"
+              className="h-9 rounded-md border border-blue-600/35 bg-blue-600/10 px-2.5 text-[11px] text-blue-700 dark:text-sky-300"
             >
               Concept: {current.conceptLabel} ×
             </button>
@@ -174,7 +229,7 @@ export function ReviewDeckView({
               setMcqChoice(null);
               setClozeInput("");
             }}
-            className="inline-flex items-center gap-1 opacity-70 hover:opacity-100"
+            className="inline-flex h-10 items-center gap-1.5 rounded-lg px-2.5 opacity-75 transition hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/5"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Restart
@@ -189,7 +244,7 @@ export function ReviewDeckView({
             {kindLabel[current.prompt.kind] ?? current.kind}
           </span>
           <span className="opacity-65">
-            {current.conceptLabel} · Phase: {currentState.phase}
+            {current.conceptLabel} · {PHASE_LABEL[currentState.phase] ?? currentState.phase}
           </span>
         </div>
 
@@ -223,6 +278,7 @@ export function ReviewDeckView({
                   <button
                     key={idx}
                     type="button"
+                    disabled={revealed}
                     onClick={() => {
                       setMcqChoice(idx);
                       setRevealed(true);
@@ -231,10 +287,10 @@ export function ReviewDeckView({
                       !revealed
                         ? "border-current/15 hover:border-blue-600/60"
                         : isCorrect
-                          ? "border-emerald-600 bg-emerald-500/12 font-medium"
+                          ? "cursor-default border-emerald-600 bg-emerald-500/12 font-medium"
                           : isPicked
-                            ? "border-rose-500 bg-rose-500/12"
-                            : "border-current/10 opacity-55"
+                            ? "cursor-default border-rose-500 bg-rose-500/12"
+                            : "cursor-default border-current/10 opacity-55"
                     }`}
                   >
                     <MathMarkdown inline content={opt} />
@@ -260,12 +316,13 @@ export function ReviewDeckView({
               <input
                 type="text"
                 value={clozeInput}
+                disabled={revealed}
                 onChange={(e) => setClozeInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") setRevealed(true);
                 }}
                 placeholder="Type the missing term or expression..."
-                className="h-10 min-w-[220px] flex-1 rounded-lg border border-current/20 bg-transparent px-3 text-sm outline-none focus:border-blue-600"
+                className="h-10 min-w-[220px] flex-1 rounded-lg border border-current/20 bg-transparent px-3 text-sm outline-none focus:border-blue-600 disabled:opacity-70"
               />
               {!revealed && (
                 <button
@@ -279,12 +336,23 @@ export function ReviewDeckView({
             </div>
             {revealed && (
               <div className="space-y-1.5 border-t border-current/12 pt-3 text-sm">
-                <div className="flex items-center gap-1.5 font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  <span>
-                    Target answer: <MathMarkdown inline content={current.prompt.answer} />
-                  </span>
-                </div>
+                {clozeMatched ? (
+                  <div className="flex items-center gap-1.5 font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    <span>
+                      Exact match · Target answer:{" "}
+                      <MathMarkdown inline content={current.prompt.answer} />
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex items-start gap-1.5 font-mono text-xs font-semibold text-amber-700 dark:text-amber-300">
+                    <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
+                    <span>
+                      You wrote: {clozeInput.trim() || "(blank)"} · Expected:{" "}
+                      <MathMarkdown inline content={current.prompt.answer} />
+                    </span>
+                  </div>
+                )}
                 <MathMarkdown content={current.prompt.explanation} className="text-sm opacity-85" />
               </div>
             )}
@@ -316,7 +384,7 @@ export function ReviewDeckView({
               onClick={() => setRevealed(true)}
               className="h-11 w-full rounded-lg bg-neutral-900 text-sm font-medium text-white transition hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200"
             >
-              Reveal Answer (Space)
+              {enableKeyboardShortcuts ? "Reveal Answer (Space)" : "Reveal Answer"}
             </button>
           ) : (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -332,10 +400,10 @@ export function ReviewDeckView({
                   key={b.r}
                   type="button"
                   onClick={() => void rate(b.r)}
-                  className={`flex flex-col items-center justify-center rounded-lg border py-2.5 transition hover:brightness-95 ${b.cls}`}
+                  className={`flex min-h-[48px] flex-col items-center justify-center rounded-lg border py-2.5 transition hover:brightness-95 ${b.cls}`}
                 >
                   <span className="text-xs font-semibold">
-                    {b.label} ({b.key})
+                    {enableKeyboardShortcuts ? `${b.label} (${b.key})` : b.label}
                   </span>
                   <span className="mt-0.5 font-mono text-[11px] tabular-nums opacity-80">
                     {intervals[b.r]}

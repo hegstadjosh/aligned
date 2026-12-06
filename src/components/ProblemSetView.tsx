@@ -132,6 +132,7 @@ function WorkedProblemCard({
                         <button
                           key={idx}
                           type="button"
+                          disabled={isRevealed}
                           onClick={() => {
                             setStepPicks((prev) => ({ ...prev, [step.stepNumber]: idx }));
                             setUnlockedStep((u) => Math.max(u, step.stepNumber + 1));
@@ -140,10 +141,10 @@ function WorkedProblemCard({
                             !isRevealed
                               ? "border-current/15 hover:border-blue-600/60"
                               : isCorrect
-                                ? "border-emerald-600 bg-emerald-500/12 font-medium"
+                                ? "cursor-default border-emerald-600 bg-emerald-500/12 font-medium"
                                 : isPicked
-                                  ? "border-rose-500 bg-rose-500/12"
-                                  : "border-current/10 opacity-55"
+                                  ? "cursor-default border-rose-500 bg-rose-500/12"
+                                  : "cursor-default border-current/10 opacity-55"
                           }`}
                         >
                           {isRevealed && isCorrect && (
@@ -160,7 +161,14 @@ function WorkedProblemCard({
 
                   {isRevealed && (
                     <div className="mt-3.5 space-y-2 border-t border-current/10 pt-3">
-                      <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                      <p
+                        className={`text-xs font-medium ${
+                          picked === step.correctOptionIndex
+                            ? "text-emerald-700 dark:text-emerald-400"
+                            : "text-amber-700 dark:text-amber-300"
+                        }`}
+                      >
+                        {picked === step.correctOptionIndex ? "Correct: " : "Not quite: "}
                         <MathMarkdown inline content={step.leadFeedback} />
                       </p>
                       <div className="rounded-lg border border-current/10 bg-white/70 px-3.5 py-2.5 text-sm dark:bg-black/30">
@@ -214,11 +222,17 @@ function WorkedProblemCard({
           </button>
           <button
             type="button"
+            disabled={!allStepsDone}
+            title={allStepsDone ? "Toggle model answer and rubric" : "Complete all Lead-and-Reveal steps above first"}
             onClick={() => setShowModel((v) => !v)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-current/18 px-3.5 text-xs font-medium transition hover:bg-black/5 dark:hover:bg-white/5"
+            className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-current/18 px-3.5 text-xs font-medium transition hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-45 dark:hover:bg-white/5"
           >
             <Eye className="h-3.5 w-3.5" />
-            {showModel ? "Hide Model Solution" : "Compare with Model Solution"}
+            {!allStepsDone
+              ? "Unlock Steps Above to View Model Solution"
+              : showModel
+                ? "Hide Model Solution"
+                : "Compare with Model Solution"}
           </button>
         </div>
 
@@ -286,7 +300,7 @@ export function ProblemSetView({
     <div className="space-y-6">
       <div className="border-b border-current/12 pb-4">
         <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-blue-700 dark:text-sky-400">
-          Kazemitabaar T7 Lead-and-Reveal Pedagogy
+          Step-by-Step Practice · Lead-and-Reveal
         </p>
         <p className="mt-1 text-sm opacity-80">{data.instructions}</p>
       </div>

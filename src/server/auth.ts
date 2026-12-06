@@ -60,7 +60,8 @@ export function verifySessionToken(raw: string | undefined): string | null {
   const a = Buffer.from(expected);
   const b = Buffer.from(sig);
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
-  if (Number(expStr) < Date.now()) return null;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp < Date.now()) return null;
   return userId;
 }
 
@@ -193,10 +194,45 @@ export function isValidVipCode(rawCode: string): boolean {
   return false;
 }
 
+const ALLOWED_HOSTS = new Set([
+  "www.alnd.ai",
+  "alnd.ai",
+  "econ.nyc",
+  "www.econ.nyc",
+  "localhost:3000",
+  "localhost:3100",
+  "localhost:3117",
+  "localhost:3119",
+  "localhost:3123",
+  "127.0.0.1:3000",
+  "127.0.0.1:3100",
+  "127.0.0.1:3117",
+  "127.0.0.1:3119",
+  "127.0.0.1:3123",
+]);
+
 export function getCanonicalOrigin(req: Request): string {
   const url = new URL(req.url);
-  const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || url.host;
-  const proto = req.headers.get("x-forwarded-proto") || (host.includes("localhost") ? "http" : "https");
-  if (host === "alnd.ai") return "https://www.alnd.ai";
-  return `${proto}://${host}`;
+  const rawHost = (req.headers.get("x-forwarded-host") || req.headers.get("host") || url.host)
+    .split(",")[0]!
+    .trim()
+    .toLowerCase();
+
+  if (rawHost === "alnd.ai" || rawHost === "econ.nyc" || rawHost === "www.econ.nyc") {
+    return "https://www.alnd.ai";
+  }
+  if (rawHost === "www.alnd.ai") {
+    return "https://www.alnd.ai";
+  }
+  if (/^[a-z0-9-]+\.vercel\.app$/.test(rawHost)) {
+    return `https://${rawHost}`;
+  }
+  if (ALLOWED_HOSTS.has(rawHost) || /^(localhost|127\.0\.0\.1)(:\d{2,5})?$/.test(rawHost)) {
+    return `http://${rawHost}`;
+  }
+  const configured = process.env.NEXT_PUBLIC_APP_URL;
+  if (configured && /^https?:\/\//.test(configured)) {
+    return configured.replace(/\/+$/, "");
+  }
+  return "https://www.alnd.ai";
 }

@@ -99,10 +99,10 @@ export function LandingInteractiveHero({ packs }: { packs: HydratedPack[] }) {
 
       {/* Active Surface */}
       <div>
-        {activeTab === "lab" && firstLab && <InteractiveLabHost lab={firstLab} />}
+        {activeTab === "lab" && firstLab && <InteractiveLabHost key={activePack.slug} lab={firstLab} />}
 
         {activeTab === "guide" && activePack.studyGuide && (
-          <div className="rounded-xl border border-black/10 bg-white p-6">
+          <div key={activePack.slug} className="rounded-xl border border-black/10 bg-white p-6">
             <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#1e40af]">
               Source-Grounded Study Guide
             </p>
@@ -128,7 +128,7 @@ export function LandingInteractiveHero({ packs }: { packs: HydratedPack[] }) {
         )}
 
         {activeTab === "problems" && activePack.problemSet && (
-          <div className="rounded-xl border border-black/10 bg-white p-6">
+          <div key={activePack.slug} className="rounded-xl border border-black/10 bg-white p-6">
             <ProblemSetView
               data={{
                 instructions: activePack.problemSet.instructions,
@@ -140,7 +140,11 @@ export function LandingInteractiveHero({ packs }: { packs: HydratedPack[] }) {
         )}
 
         {activeTab === "review" && (
-          <ReviewDeckView items={activePack.reviewItems} />
+          <ReviewDeckView
+            key={activePack.slug}
+            items={activePack.reviewItems}
+            enableKeyboardShortcuts={false}
+          />
         )}
       </div>
     </div>

@@ -10,7 +10,9 @@ import {
 import { renderSafeInlineMathMarkdown, renderSafeMathMarkdown } from "@/lib/safeMarkdown";
 import { interactiveLabSchema } from "@/lib/schemas/labs";
 import { runWithMcpAuth } from "@/app/api/mcp/[transport]/route";
-import type { SessionUser } from "@/server/auth";
+import { validatePublicUrl } from "@/app/api/packs/create/route";
+import { getEmbeddingModel } from "@/server/ai/gateway";
+import { getCanonicalOrigin, makeSessionToken, verifySessionToken, type SessionUser } from "@/server/auth";
 
 describe("FSRS-5 scheduler and concept mastery", () => {
   it("transitions cleanly across new -> learning -> review -> relearning", () => {
@@ -206,5 +208,46 @@ describe("MCP AsyncLocalStorage request isolation (April 28 P0 regression guard)
       slowDelegate,
     );
     expect(unauth.status).toBe(401);
+  });
+});
+
+describe("Cold-Eyes Security Regression Guards", () => {
+  it("never falls back to server Google embedding key for non-Google BYOK headers", () => {
+    const prev = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY = "test-server-key-never-use";
+    try {
+      expect(getEmbeddingModel({ provider: "openai", apiKey: "sk-fake-1234567890123456" })).toBeNull();
+      expect(getEmbeddingModel({ provider: "anthropic", apiKey: "sk-ant-fake-1234567890123456" })).toBeNull();
+      expect(getEmbeddingModel({ provider: "google", apiKey: "AIza-fake-1234567890123456" })).not.toBeNull();
+    } finally {
+      if (prev === undefined) delete process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+      else process.env.GOOGLE_GENERATIVE_AI_API_KEY = prev;
+    }
+  });
+
+  it("blocks spoofed X-Forwarded-Host headers in getCanonicalOrigin", () => {
+    const spoofed = new Request("https://www.alnd.ai/api/auth/google", {
+      headers: { "x-forwarded-host": "evil.attacker.tld", "x-forwarded-proto": "https" },
+    });
+    expect(getCanonicalOrigin(spoofed)).toBe("https://www.alnd.ai");
+
+    const apex = new Request("https://alnd.ai/", { headers: { host: "alnd.ai" } });
+    expect(getCanonicalOrigin(apex)).toBe("https://www.alnd.ai");
+  });
+
+  it("blocks IPv6 loopback, non-127.0.0.1 loopback, and metadata IPs in validatePublicUrl", async () => {
+    expect(await validatePublicUrl("http://[::1]:3100/")).toBeNull();
+    expect(await validatePublicUrl("http://127.0.0.2/")).toBeNull();
+    expect(await validatePublicUrl("http://169.254.169.254/latest/meta-data/")).toBeNull();
+    expect(await validatePublicUrl("http://localhost:3100/")).toBeNull();
+    expect(await validatePublicUrl("http://[::ffff:127.0.0.1]/")).toBeNull();
+  });
+
+  it("rejects malformed, NaN, and expired session tokens", () => {
+    const valid = makeSessionToken("11111111-1111-1111-1111-111111111111");
+    expect(verifySessionToken(valid)).toBe("11111111-1111-1111-1111-111111111111");
+    expect(verifySessionToken("11111111-1111-1111-1111-111111111111.NaN.bad")).toBeNull();
+    expect(verifySessionToken("11111111-1111-1111-1111-111111111111.1000.bad")).toBeNull();
+    expect(verifySessionToken(valid.slice(0, -2) + "xx")).toBeNull();
   });
 });

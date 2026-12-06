@@ -26,6 +26,9 @@ export async function POST(
   if (!link || link.permission !== "fork") {
     return NextResponse.json({ error: "This share link does not allow forking." }, { status: 403 });
   }
+  if (link.expiresAt && link.expiresAt.getTime() < Date.now()) {
+    return NextResponse.json({ error: "This share link has expired." }, { status: 410 });
+  }
 
   const forked = await forkPackForUser(link.packId, user.id);
   if (!forked) {

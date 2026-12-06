@@ -10,6 +10,7 @@ import {
   getFallbackChatModel,
   googleThinkingOptions,
   settleSpend,
+  type SpendReservation,
 } from "@/server/ai/gateway";
 import { generatedPackBundleSchema, type GeneratedPackBundle } from "@/lib/schemas/pack";
 import type { ChunkRecord } from "@/server/ai/ingest";
@@ -27,6 +28,7 @@ export async function generateStudyPackFromChunks(params: {
   folderContextText: string;
   byok: ByokCredentials | null;
   bucket?: "public" | "dev_seed";
+  preReservation?: SpendReservation;
 }): Promise<GeneratedPackBundle> {
   const db = getDb();
 
@@ -43,20 +45,21 @@ export async function generateStudyPackFromChunks(params: {
 
   await updateProgress("synthesizing", "Reserving AI budget and preparing source context", 30);
 
-  const reservation = await enforceAndReserveSpend({
-    userId: params.userId,
-    tier: params.tier,
-    packsGenerated: params.packsGenerated,
-    tutorTurnsUsed: params.tutorTurnsUsed,
-    ipHash: params.ipHash,
-    kind: "pack",
-    operation: "generate_pack",
-    estimatedMicrodollars: 35_000, // $0.035 conservative estimate
-    byok: params.byok,
-    bucket: params.bucket ?? "public",
-  });
+  const reservation =
+    params.preReservation ??
+    (await enforceAndReserveSpend({
+      userId: params.userId,
+      tier: params.tier,
+      packsGenerated: params.packsGenerated,
+      tutorTurnsUsed: params.tutorTurnsUsed,
+      ipHash: params.ipHash,
+      kind: "pack",
+      operation: "generate_pack",
+      estimatedMicrodollars: 35_000,
+      byok: params.byok,
+      bucket: params.bucket ?? "public",
+    }));
 
-  let { model, modelName } = getChatModel(params.byok);
   const excerptText = params.chunks
     .slice(0, 14)
     .map(
@@ -77,7 +80,7 @@ CRITICAL STYLE & QUALITY RULES:
   * Use "payoff_matrix" for game theory, strategic interaction, competition, bargaining, or incentives.
   * Use "function_explorer" for calculus, optimization, utility/production curves, ML loss landscapes, or growth dynamics.
   * Use "process_stepper" for multi-stage causal mechanisms, algorithms, historical/institutional pipelines, or biology/policy chains.
-- Worked problems MUST use Kazemitabaar's T7 Lead-and-Reveal pedagogy: every step asks a crisp strategic multiple-choice decision BEFORE revealing the derivation, plus a structured point rubric at the end.
+- Worked problems MUST use Lead-and-Reveal pedagogy: every step asks a crisp strategic multiple-choice decision BEFORE revealing the derivation, plus a structured point rubric at the end.
 - Generate 8 to 12 diverse reviewItems spanning flashcard, mcq, cloze, and mini_problem kinds, tagged to the exact conceptKey values from studyGuide.keyConcepts.
 - Never invent source claims that contradict the reading.
 
@@ -91,8 +94,12 @@ ${excerptText}`;
   let inputTokens = 0;
   let outputTokens = 0;
   let succeeded = false;
+  let modelName = reservation.modelName;
 
   try {
+    const resolved = getChatModel(params.byok);
+    let model = resolved.model;
+    modelName = resolved.modelName;
     await updateProgress(
       "synthesizing",
       "Synthesizing cited study guide, interactive lab, Lead-and-Reveal problems, and FSRS-5 deck",
@@ -192,13 +199,6 @@ ${excerptText}`;
       })
       .where(eq(schema.packs.id, params.packId));
 
-    if (params.userId && reservation.bucket === "public") {
-      await db
-        .update(schema.users)
-        .set({ packsGenerated: sql`${schema.users.packsGenerated} + 1` })
-        .where(eq(schema.users.id, params.userId));
-    }
-
     return bundle;
   } catch (err) {
     await updateProgress(
@@ -257,14 +257,16 @@ export async function gradeProblemResponse(params: {
     byok: params.byok,
   });
 
-  let { model, modelName } = getChatModel(params.byok);
   let inputTokens = 0;
   let outputTokens = 0;
   let succeeded = false;
+  let modelName = reservation.modelName;
 
   try {
+    const resolved = getChatModel(params.byok);
+    modelName = resolved.modelName;
     const res = await generateObject({
-      model,
+      model: resolved.model,
       schema: rubricGradeSchema,
       temperature: 0.2,
       providerOptions: googleThinkingOptions(params.byok, "low"),
@@ -283,13 +285,6 @@ ${params.studentAnswer.slice(0, 4000)}`,
     outputTokens = res.usage?.outputTokens ?? 0;
     succeeded = true;
 
-    if (params.userId && reservation.bucket === "public") {
-      const db = getDb();
-      await db
-        .update(schema.users)
-        .set({ tutorTurnsUsed: sql`${schema.users.tutorTurnsUsed} + 1` })
-        .where(eq(schema.users.id, params.userId));
-    }
     return res.object;
   } finally {
     await settleSpend(reservation, { inputTokens, outputTokens, modelName, succeeded });

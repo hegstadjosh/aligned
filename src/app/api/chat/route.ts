@@ -1,8 +1,6 @@
 import { streamText } from "ai";
-import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getCurrentUser } from "@/server/auth";
-import { getDb, schema } from "@/server/db";
 import {
   enforceAndReserveSpend,
   extractByokFromRequest,
@@ -66,39 +64,42 @@ export async function POST(req: Request) {
     throw err;
   }
 
-  const latestUserMsg =
-    [...parsed.data.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+  let modelName = reservation.modelName;
 
-  const chunks = pack.sourceId
-    ? await hybridSearchChunks({
-        sourceId: pack.sourceId,
-        query: latestUserMsg,
-        limit: 5,
-        byok,
-      })
-    : [];
+  try {
+    const latestUserMsg =
+      [...parsed.data.messages].reverse().find((m) => m.role === "user")?.content ?? "";
 
-  // Strict owner-scoped inherited folder context chain (fixes April 28 P0 leak)
-  const folderChain =
-    user && pack.folderId ? await resolveFolderContextChain(user.id, pack.folderId) : [];
-  const folderMemory = folderChain
-    .filter((f) => f.contextNote.trim())
-    .map((f) => `[Folder: ${f.name}] ${f.contextNote}`)
-    .join("\n");
+    const chunks = pack.sourceId
+      ? await hybridSearchChunks({
+          sourceId: pack.sourceId,
+          query: latestUserMsg,
+          limit: 5,
+          byok,
+        })
+      : [];
 
-  const contextBlock = chunks
-    .map(
-      (c) =>
-        `[cite:${c.chunkIndex} | Page ${c.pageNumber} | ${c.heading}]\n${c.content.slice(0, 1400)}`,
-    )
-    .join("\n\n");
+    // Strict owner-scoped inherited folder context chain
+    const folderChain =
+      user && pack.folderId ? await resolveFolderContextChain(user.id, pack.folderId) : [];
+    const folderMemory = folderChain
+      .filter((f) => f.contextNote.trim())
+      .map((f) => `[Folder: ${f.name}] ${f.contextNote}`)
+      .join("\n");
 
-  const modeDirective =
-    parsed.data.mode === "socratic"
-      ? "SOCRATIC LEAD-AND-REVEAL MODE: Guide the student step by step. Give a concise intuitive nudge or point to the governing principle, then ask ONE crisp diagnostic question so they reason through the next step before you reveal the final answer."
-      : "DIRECT EXPLANATION MODE: Give a clear, rigorous, concise explanation with explicit math ($...$ / $$...$$) and exact citations to the source passages.";
+    const contextBlock = chunks
+      .map(
+        (c) =>
+          `[cite:${c.chunkIndex} | Page ${c.pageNumber} | ${c.heading}]\n${c.content.slice(0, 1400)}`,
+      )
+      .join("\n\n");
 
-  const systemPrompt = `You are AlignEd's grounded study tutor for "${pack.title}" (${pack.subject}).
+    const modeDirective =
+      parsed.data.mode === "socratic"
+        ? "SOCRATIC LEAD-AND-REVEAL MODE: Guide the student step by step. Give a concise intuitive nudge or point to the governing principle, then ask ONE crisp diagnostic question so they reason through the next step before you reveal the final answer."
+        : "DIRECT EXPLANATION MODE: Give a clear, rigorous, concise explanation with explicit math ($...$ / $$...$$) and exact citations to the source passages.";
+
+    const systemPrompt = `You are AlignEd's grounded study tutor for "${pack.title}" (${pack.subject}).
 ${modeDirective}
 Rules:
 - Never use em-dashes or en-dashes.
@@ -109,37 +110,28 @@ ${folderMemory ? `INHERITED COURSE CONTEXT:\n${folderMemory}\n\n` : ""}
 RETRIEVED SOURCE PASSAGES:
 ${contextBlock || "No source passages attached; use the pack title and standard disciplinary rigor."}`;
 
-  const { model, modelName } = getChatModel(byok);
-  let settled = false;
-  const settleOnce = async (usage: { inputTokens: number; outputTokens: number; succeeded: boolean }) => {
-    if (settled) return;
-    settled = true;
-    await settleSpend(reservation, { ...usage, modelName });
-  };
+    const resolved = getChatModel(byok);
+    modelName = resolved.modelName;
 
-  try {
     const result = streamText({
-      model,
+      model: resolved.model,
       system: systemPrompt,
       messages: parsed.data.messages,
       temperature: 0.35,
       providerOptions: googleThinkingOptions(byok, "low"),
       onError: async () => {
-        await settleOnce({ inputTokens: 0, outputTokens: 0, succeeded: false });
+        await settleSpend(reservation, { inputTokens: 0, outputTokens: 0, modelName, succeeded: false });
+      },
+      onAbort: async () => {
+        await settleSpend(reservation, { inputTokens: 0, outputTokens: 0, modelName, succeeded: false });
       },
       onFinish: async ({ usage }) => {
-        await settleOnce({
+        await settleSpend(reservation, {
           inputTokens: usage?.inputTokens ?? 0,
           outputTokens: usage?.outputTokens ?? 0,
+          modelName,
           succeeded: true,
         });
-        if (user && reservation.bucket === "public") {
-          const db = getDb();
-          await db
-            .update(schema.users)
-            .set({ tutorTurnsUsed: sql`${schema.users.tutorTurnsUsed} + 1` })
-            .where(eq(schema.users.id, user.id));
-        }
       },
     });
 
@@ -151,10 +143,8 @@ ${contextBlock || "No source passages attached; use the pack title and standard 
       },
     });
   } catch (err) {
-    await settleOnce({ inputTokens: 0, outputTokens: 0, succeeded: false });
-    return Response.json(
-      { error: err instanceof Error ? err.message : "Tutor stream failed." },
-      { status: 500 },
-    );
+    await settleSpend(reservation, { inputTokens: 0, outputTokens: 0, modelName, succeeded: false });
+    console.error("Socratic tutor error:", err);
+    return Response.json({ error: "Tutor stream failed. Please try again." }, { status: 500 });
   }
 }
